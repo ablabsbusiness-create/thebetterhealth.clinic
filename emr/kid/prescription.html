@@ -2117,7 +2117,7 @@
   </div>
 
   <script type="module">
-    import { doc, getDoc, setDoc, arrayUnion, arrayRemove, serverTimestamp, collection, getDocs, query, orderBy, limit, deleteDoc } from 'https://www.gstatic.com/firebasejs/12.7.0/firebase-firestore.js';
+    import { doc, getDoc, setDoc, arrayUnion, serverTimestamp, collection, getDocs, query, orderBy, limit, deleteDoc, runTransaction } from 'https://www.gstatic.com/firebasejs/12.7.0/firebase-firestore.js';
     import { db } from './lib/firebase-init.js';
     const CLINIC_FIREBASE_NAMESPACE = 'clinics/kid';
     const FIREBASE_COLLECTIONS = {
@@ -3072,26 +3072,117 @@
       savePrescriptionUsageCounts(saved);
     }
 
+    // Replaces oldValue with newValue in a section's item list, keeping its
+    // position. Matching is case-insensitive so a differently-cased copy of
+    // the new value is not left behind as a duplicate.
+    function replaceItemInList(items, oldValue, newValue) {
+      const oldKey = String(oldValue).toLowerCase();
+      const newKey = String(newValue).toLowerCase();
+      const next = [];
+      let inserted = false;
+
+      (Array.isArray(items) ? items : []).forEach((item) => {
+        const key = String(item || '').toLowerCase();
+        if (key === oldKey || key === newKey) {
+          if (!inserted) {
+            next.push(newValue);
+            inserted = true;
+          }
+          return;
+        }
+        next.push(item);
+      });
+
+      if (!inserted) {
+        next.push(newValue);
+      }
+      return next;
+    }
+
+    // One read-modify-write transaction, so the list is never left with the
+    // old value removed but the new one missing.
     async function renameSectionItemInCloud(sectionName, oldValue, newValue) {
       if (!db) {
-        return;
+        setSyncStatus('Rename saved on this device only - cloud sync unavailable', true);
+        return false;
       }
 
       const sectionRef = doc(db, FIREBASE_COLLECTIONS.prescription, sectionName);
 
       try {
-        await setDoc(sectionRef, {
-          name: sectionName,
-          items: arrayRemove(oldValue),
-          updatedAt: serverTimestamp()
-        }, { merge: true });
-        await setDoc(sectionRef, {
-          name: sectionName,
-          items: arrayUnion(newValue),
-          updatedAt: serverTimestamp()
-        }, { merge: true });
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(sectionRef);
+          const items = snapshot.exists() ? snapshot.data().items : [];
+          transaction.set(sectionRef, {
+            name: sectionName,
+            items: replaceItemInList(items, oldValue, newValue),
+            updatedAt: serverTimestamp()
+          }, { merge: true });
+        });
+        setSyncStatus('Prescription collection synced');
+        return true;
       } catch (error) {
         console.error(`Unable to rename prescription item: ${error.message}`);
+        setSyncStatus('Rename not saved to cloud - check connection and try again', true);
+        return false;
+      }
+    }
+
+    // Saves an edited medicine: swaps the name in `items` and moves its
+    // `medicineCatalog` entry to the new key with the new details, in one
+    // transaction. `medicineCatalog` is written with update() so the old key
+    // is actually removed (a merge would keep it).
+    async function saveMedicineEditToCloud(oldKey, newKey, meta) {
+      if (!db) {
+        setSyncStatus('Medicine edit saved on this device only - cloud sync unavailable', true);
+        return false;
+      }
+
+      const sectionRef = doc(db, FIREBASE_COLLECTIONS.prescription, 'Medication');
+
+      try {
+        await runTransaction(db, async (transaction) => {
+          const snapshot = await transaction.get(sectionRef);
+          const data = snapshot.exists() ? snapshot.data() : {};
+          const catalog = { ...(data.medicineCatalog || {}) };
+          const oldLower = String(oldKey).toLowerCase();
+          const newLower = String(newKey).toLowerCase();
+
+          Object.keys(catalog).forEach((key) => {
+            const lower = key.toLowerCase();
+            if (lower === oldLower || lower === newLower) {
+              delete catalog[key];
+            }
+          });
+
+          catalog[newKey] = {
+            name: meta.name || newKey,
+            displayName: newKey,
+            type: meta.type || '',
+            strength: meta.strength || '',
+            composition: meta.composition || '',
+            updatedAtIso: new Date().toISOString()
+          };
+
+          const payload = {
+            name: 'Medication',
+            items: replaceItemInList(data.items, oldKey, newKey),
+            medicineCatalog: catalog,
+            updatedAt: serverTimestamp()
+          };
+
+          if (snapshot.exists()) {
+            transaction.update(sectionRef, payload);
+          } else {
+            transaction.set(sectionRef, { ...payload, createdAt: serverTimestamp() });
+          }
+        });
+        setSyncStatus('Prescription collection synced');
+        return true;
+      } catch (error) {
+        console.error(`Unable to save medicine edit: ${error.message}`);
+        setSyncStatus('Medicine edit not saved to cloud - check connection and try again', true);
+        return false;
       }
     }
 
@@ -3206,9 +3297,15 @@
       };
 
       if (addMedicineMode === 'edit' && editingMedicineKey) {
-        const newKey = result.displayName || editingMedicineKey;
-        renameMedicineEverywhere(editingMedicineKey, newKey);
+        const oldKey = editingMedicineKey;
+        const newKey = result.displayName || oldKey;
+        renameMedicineEverywhere(oldKey, newKey);
         saveMedicineMeta(newKey, result);
+        if (newKey !== oldKey) {
+          forgetCustomTemplateItem('Medication', oldKey);
+        }
+        rememberCustomTemplateItem('Medication', newKey, result);
+        saveMedicineEditToCloud(oldKey, newKey, result);
         editingMedicineKey = newKey;
         savePrescriptionDraft();
         sectionBindings.get('Medication')?.refreshSelectedList?.();
@@ -4523,8 +4620,14 @@
           normalizedValue = medicineMeta.displayName || medicineMeta.name;
         }
 
-        const exists = allItems.some((item) => item.toLowerCase() === normalizedValue.toLowerCase());
-        if (!exists) {
+        // Reuse the spelling already in the list when only the case or spacing
+        // differs, so "calpol  syrup" doesn't become a second catalog entry
+        // next to "Calpol Syrup".
+        const normalizedKey = normalizedValue.replace(/\s+/g, ' ').trim().toLowerCase();
+        const existingItem = allItems.find((item) => item.replace(/\s+/g, ' ').trim().toLowerCase() === normalizedKey);
+        if (existingItem) {
+          normalizedValue = existingItem;
+        } else {
           allItems.push(normalizedValue);
           allItems = orderSectionItems(sectionName, allItems);
         }
@@ -4532,34 +4635,32 @@
         rememberCustomTemplateItem(sectionName, normalizedValue, medicineMeta);
 
         if (sectionRef) {
+          // Name and details go in one write, so a medicine can't end up in
+          // the list without its type and composition.
+          const payload = {
+            name: sectionName,
+            items: arrayUnion(normalizedValue),
+            updatedAt: serverTimestamp()
+          };
+
+          if (sectionName === 'Medication' && medicineMeta) {
+            payload.medicineCatalog = {
+              [normalizedValue]: {
+                name: medicineMeta.name || normalizedValue,
+                displayName: normalizedValue,
+                type: medicineMeta.type || '',
+                strength: medicineMeta.strength || '',
+                composition: medicineMeta.composition || '',
+                updatedAtIso: new Date().toISOString()
+              }
+            };
+          }
+
           try {
-            await setDoc(sectionRef, {
-              name: sectionName,
-              items: arrayUnion(normalizedValue),
-              updatedAt: serverTimestamp()
-            }, { merge: true });
+            await setDoc(sectionRef, payload, { merge: true });
           } catch (error) {
             console.error(`Unable to add prescription item: ${error.message}`);
-          }
-        }
-
-        if (sectionRef && sectionName === 'Medication' && medicineMeta) {
-          try {
-            await setDoc(sectionRef, {
-              medicineCatalog: {
-                [normalizedValue]: {
-                  name: medicineMeta.name || normalizedValue,
-                  displayName: normalizedValue,
-                  type: medicineMeta.type || '',
-                  strength: medicineMeta.strength || '',
-                  composition: medicineMeta.composition || '',
-                  updatedAtIso: new Date().toISOString()
-                }
-              },
-              updatedAt: serverTimestamp()
-            }, { merge: true });
-          } catch (error) {
-            console.error(`Unable to save medication details: ${error.message}`);
+            setSyncStatus('New item not saved to cloud - check connection and try again', true);
           }
         }
 

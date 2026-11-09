@@ -29,7 +29,26 @@ service cloud.firestore {
       allow read, write: if isSignedIn();
     }
 
-    match /clinics/kid/{document=**} {
+    // Prescription section docs (clinics/kid/prescription/{section}) must keep
+    // `items` as a list and `medicineCatalog` as a map, so a bad write can't
+    // break the picker for every doctor.
+    function isValidPrescriptionSection() {
+      let data = request.resource.data;
+      return (!('items' in data) || data.items is list)
+        && (!('medicineCatalog' in data) || data.medicineCatalog is map);
+    }
+
+    match /clinics/kid/{collection}/{docId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn()
+        && (collection != 'prescription' || isValidPrescriptionSection());
+      // The app never deletes patients or visit records from the browser
+      // (merges and cleanups run server-side on admin credentials, which
+      // bypass these rules), so a browser session can't wipe them either.
+      allow delete: if isSignedIn() && !(collection in ['patients', 'history']);
+    }
+
+    match /clinics/kid/{collection}/{docId}/{rest=**} {
       allow read, write: if isSignedIn();
     }
 

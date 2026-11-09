@@ -1,6 +1,5 @@
 import { verifyAccessToken, isMsg91Configured } from '../_msg91.js';
 import { getAdminDb } from '../_firebase-admin.js';
-import { getAdminDb as getLungsAdminDb } from '../../lungs/_firebase-admin.js';
 import { checkOtpRateLimit, getRequestIp, sanitizeRateLimitKey } from '../../_lib/otp-rate-limit.js';
 import {
   createPatientSessionToken,
@@ -75,6 +74,19 @@ async function hasPatientForPhone(db, phoneDigits, collectionPath = PATIENTS_COL
   return false;
 }
 
+// The lungs lookup is loaded on demand and allowed to fail on its own: a
+// missing or misconfigured lungs admin setup must not take down kid OTP
+// (a static import would crash this whole endpoint at load time).
+async function hasLungsPatientForPhone(phoneDigits) {
+  try {
+    const { getAdminDb: getLungsAdminDb } = await import('../../lungs/_firebase-admin.js');
+    return await hasPatientForPhone(getLungsAdminDb(), phoneDigits, 'clinics/lungs/patients');
+  } catch (error) {
+    console.error(`Lungs patient lookup skipped: ${error.message}`);
+    return false;
+  }
+}
+
 function isExistenceCheckAuthorized(req) {
   const expected = String(process.env.MSG91_EXISTENCE_CHECK_SECRET || '').trim();
   if (!expected) {
@@ -135,7 +147,7 @@ async function handleUserExists(req, res) {
 
     const [foundInKid, foundInLungs] = await Promise.all([
       hasPatientForPhone(getAdminDb(), phoneDigits),
-      hasPatientForPhone(getLungsAdminDb(), phoneDigits, 'clinics/lungs/patients')
+      hasLungsPatientForPhone(phoneDigits)
     ]);
 
     res.statusCode = 200;
