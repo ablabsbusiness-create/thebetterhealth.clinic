@@ -539,13 +539,10 @@
          point size. Every other ratio below is unchanged, so the size hierarchy
          across the sheet stays as designed. */
       --rx-fs: calc(var(--rx-font-size, 8px) * 1.6964);
-      /* The letterhead - clinic name, address, doctor block, footer - does not
-         follow the Font Size setting. That setting is there to make the clinical
-         content readable, and letting it drag the branding along blew the clinic
-         name up to 22pt at a 16pt body. 14px is the base the letterhead has
-         always printed at, so it is now pinned there while the ratios below keep
-         the proportions inside the header and footer unchanged. */
-      --rx-fs-chrome: 14px;
+      /* Scale letterhead and footer chrome proportionally with --rx-fs so
+         increasing the Font Size setting scales the header alongside the body,
+         matching buildVectorPdf(). */
+      --rx-fs-chrome: var(--rx-fs);
       font-size: var(--rx-fs);
     }
 
@@ -582,7 +579,7 @@
 
     .clinic-address {
       margin: 6px 0 0;
-      max-width: 310px;
+      max-width: 100%;
       color: #111827;
       font-size: calc(var(--rx-fs-chrome) * 0.75);
       line-height: 1.18;
@@ -736,12 +733,32 @@
 
     .mini-chart-grid {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 4px;
-      margin-top: 8px;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 10px;
       align-items: start;
       width: 100%;
       page-break-inside: avoid;
+    }
+
+    .mini-chart-grid.charts-1 {
+      grid-template-columns: minmax(0, 1fr);
+      max-width: 74mm;
+    }
+
+    .mini-chart-grid.charts-2 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      max-width: 140mm;
+    }
+
+    .mini-chart-grid.charts-3 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      max-width: 100%;
+    }
+
+    .mini-chart-grid.charts-4 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      max-width: 130mm;
     }
 
     .mini-chart-card {
@@ -774,12 +791,9 @@
       justify-content: space-between;
       align-items: flex-end;
       gap: 18px;
-      /* The footer follows the growth charts after a short gap rather than
-         being pushed to the bottom of the page with margin-top:auto. Any
-         leftover height on a short prescription is now blank paper below the
-         signature instead of a long gap in the middle of the sheet. */
-      margin-top: 26px;
-      padding-top: 10px;
+      /* Pin the signature and designation to the bottom of the page. */
+      margin-top: auto;
+      padding-top: 16px;
       font-size: calc(var(--rx-fs-chrome) * 0.714);
       line-height: 1.15;
     }
@@ -795,7 +809,7 @@
     }
 
     .footer-address {
-      max-width: 300px;
+      max-width: 48%;
       text-align: right;
       font-size: calc(var(--rx-fs-chrome) * 0.643);
       line-height: 1.18;
@@ -824,7 +838,7 @@
       line-height: 1.5;
     }
 
-    @media (min-width: 901px) {
+    @media screen and (min-width: 901px) {
       .page-shell {
         width: min(1240px, calc(100% - 32px));
       }
@@ -866,7 +880,7 @@
       }
     }
 
-    @media (max-width: 900px) {
+    @media screen and (max-width: 900px) {
       .topbar {
         width: min(100% - 24px, 100%);
         min-height: auto;
@@ -879,7 +893,7 @@
       }
     }
 
-    @media (max-width: 640px) {
+    @media screen and (max-width: 640px) {
       .topbar {
         width: min(100% - 20px, 100%);
         padding: 12px 0;
@@ -1008,22 +1022,18 @@
     }
 
     @media print {
-      /* The real @page rule is written at runtime by applyPrintPageRule() so
-         it carries the doctor's configured margins. This is only the fallback
-         for the case where that has not run yet. */
+      /* Keep @page margin at 0 and apply the configured margins as .rx-sheet
+         padding instead. iOS/iPadOS AirPrint, Safari, and Chrome with
+         "Margins: None" ignore @page margins, which previously left 0 space on
+         top when .rx-sheet had padding: 0. Setting @page margin: 0 also
+         suppresses browser URL/date headers and footers automatically. */
       @page {
         size: A4 portrait;
-      }
-
-      :root {
-        --print-header-gap: 0cm;
+        margin: 0;
       }
 
       html,
       body {
-        /* Must NOT be pinned to 210mm. @page now supplies the margins, so the
-           printable area is narrower than the sheet - forcing full page width
-           here pushed the header and footer off the right edge of the paper. */
         width: auto;
         min-height: 0;
         margin: 0 !important;
@@ -1064,12 +1074,13 @@
 
       .rx-sheet {
         box-sizing: border-box;
-        /* Width and margins come from @page now, so the sheet itself is a
-           plain block that fills the printable area and grows as needed. */
-        width: auto;
-        min-height: 0;
+        width: 100%;
+        /* Keep single-page prescriptions at full A4 height (295mm, safely
+           under 297mm to avoid a stray blank page) so margin-top:auto fixes
+           the signature and designation at the bottom of the printed page. */
+        min-height: 295mm;
         height: auto;
-        padding: 0;
+        padding: var(--rx-margin-top, 1cm) var(--rx-margin-right, 0.6cm) var(--rx-margin-bottom, 0.7cm) var(--rx-margin-left, 0cm);
         margin: 0;
         border: 0;
         border-radius: 0;
@@ -1078,14 +1089,17 @@
            which silently shrank every browser-printed prescription. */
         font-size: var(--rx-fs);
         overflow: visible;
-        /* Flex columns paginate badly - the footer's margin-top:auto would
-           strand it at the bottom of page one. Block layout lets content
-           flow across pages normally. */
-        display: block;
+        display: flex;
+        flex-direction: column;
+        -webkit-box-decoration-break: clone;
+        box-decoration-break: clone;
       }
 
-      body:not(.print-with-header) .rx-sheet {
-        padding-top: var(--print-header-gap);
+      /* Multi-page prescriptions switch to block flow so tables and sections
+         paginate cleanly across pages without flex clipping. */
+      .rx-sheet.is-multipage-print {
+        display: block;
+        min-height: 0;
       }
 
       /* Nothing may be clipped or scrolled away on paper. */
@@ -1113,6 +1127,11 @@
       }
 
       .rx-footer {
+        margin-top: auto;
+        padding-top: 14px;
+      }
+
+      .rx-sheet.is-multipage-print .rx-footer {
         margin-top: 12mm;
       }
 
@@ -1880,12 +1899,10 @@
       applyPrintPageRule(layout);
     }
 
-    // Browser printing takes its margins from the @page rule, not from the
-    // sheet's padding, and @page cannot read CSS custom properties reliably.
-    // So the configured margins are written into a real stylesheet whenever
-    // the layout changes - the same approach Docon uses.
-    function applyPrintPageRule(layout) {
-      const margins = layout.prescriptionMarginsCm;
+    // Keep @page at margin: 0 so browser URL/date headers stay hidden and
+    // margins come consistently from .rx-sheet padding across all browsers
+    // (including iOS/iPadOS AirPrint, Safari, and Chrome "Margins: None").
+    function applyPrintPageRule() {
       let styleEl = document.getElementById('rx-print-page-rule');
 
       if (!styleEl) {
@@ -1894,7 +1911,7 @@
         document.head.appendChild(styleEl);
       }
 
-      styleEl.textContent = `@page { size: A4 portrait; margin: ${margins.top}cm ${margins.right}cm ${margins.bottom}cm ${margins.left}cm; }`;
+      styleEl.textContent = '@page { size: A4 portrait; margin: 0; }';
     }
 
     function getPrescriptionBranding() {
@@ -3096,14 +3113,15 @@
     }
 
     function renderMiniCharts(record) {
-      const pages = record?.chartPages || [];
+      const pages = (record?.chartPages || []).slice(0, 4).filter((page) => page && (page.miniDataUrl || page.dataUrl));
       if (!pages.length) {
         return '<p class="empty-note">Growth chart preview is not available. Generate charts again, then continue to prescription.</p>';
       }
 
+      const countClass = `charts-${Math.min(Math.max(pages.length, 1), 4)}`;
       return `
-        <div class="mini-chart-grid">
-          ${pages.slice(0, 4).map((page, index) => `
+        <div class="mini-chart-grid ${countClass}">
+          ${pages.map((page, index) => `
             <div class="mini-chart-card">
               <strong>${escapeHtml(chartTitle(page.label))}</strong>
               <img data-chart-index="${index}" src="${escapeHtml(page.miniDataUrl || page.dataUrl)}" alt="${escapeHtml(page.label)} chart">
@@ -3111,6 +3129,18 @@
           `).join('')}
         </div>
       `;
+    }
+
+    function syncPrintPaginationMode() {
+      if (!rxSheet) {
+        return;
+      }
+      const prevMinHeight = rxSheet.style.minHeight;
+      rxSheet.style.minHeight = '0px';
+      const naturalHeightPx = rxSheet.scrollHeight;
+      rxSheet.style.minHeight = prevMinHeight;
+      // 295mm at 96dpi (~1115px) leaves a 2mm buffer under A4's 297mm.
+      rxSheet.classList.toggle('is-multipage-print', naturalHeightPx > 1115);
     }
 
     function buildPreviewHtml() {
@@ -3189,6 +3219,7 @@
           </div>
         </footer>
       `;
+      syncPrintPaginationMode();
     }
 
     function waitForAnimationFrame() {
@@ -3710,36 +3741,61 @@
         .slice(0, 4)
         .filter((page) => page && (page.miniDataUrl || page.dataUrl));
       if (chartPages.length) {
-        const gap = 2;
-        // Always lay the charts out on a four-column grid, exactly as the
-        // sheet's CSS does. Dividing by the number of charts instead meant a
-        // single chart stretched to the full page width - about half a page
-        // tall - and pushed the footer onto a second sheet.
-        const CHART_COLUMNS = 4;
-        const chartWidth = (contentWidth - gap * (CHART_COLUMNS - 1)) / CHART_COLUMNS;
+        const gap = 3;
+        const chartCols = chartPages.length === 4 ? 2 : chartPages.length;
+        const maxChartWidth = chartPages.length === 1
+          ? 74
+          : chartPages.length === 2
+            ? 68
+            : chartPages.length === 4
+              ? 62
+              : contentWidth;
+        const chartWidth = Math.min(maxChartWidth, (contentWidth - gap * (chartCols - 1)) / chartCols);
         const chartHeight = chartWidth / 1.38;
-        const blockHeight = chartHeight + lh(SIZE.chartCaption) + 2;
-        ensureSpace(blockHeight);
+        const rowHeight = chartHeight + lh(SIZE.chartCaption) + 2;
 
-        chartPages.forEach((page, index) => {
-          const x = left + index * (chartWidth + gap);
-          setFont(SIZE.chartCaption, 'bold');
-          pdf.text(chartTitle(page.label), x + chartWidth / 2, y + SIZE.chartCaption * PT_TO_MM, { align: 'center' });
-          try {
-            pdf.addImage(page.miniDataUrl || page.dataUrl, 'PNG', x, y + lh(SIZE.chartCaption), chartWidth, chartHeight, undefined, 'FAST');
-          } catch (error) {
-            console.warn('Unable to place growth chart in PDF: ' + error.message);
-          }
-        });
-        y += blockHeight + 3;
+        for (let rowStart = 0; rowStart < chartPages.length; rowStart += chartCols) {
+          ensureSpace(rowHeight);
+          const rowItems = chartPages.slice(rowStart, rowStart + chartCols);
+          rowItems.forEach((page, colIndex) => {
+            const x = left + colIndex * (chartWidth + gap);
+            setFont(SIZE.chartCaption, 'bold');
+            pdf.text(chartTitle(page.label), x + chartWidth / 2, y + SIZE.chartCaption * PT_TO_MM, { align: 'center' });
+            try {
+              pdf.addImage(page.miniDataUrl || page.dataUrl, 'PNG', x, y + lh(SIZE.chartCaption), chartWidth, chartHeight, undefined, 'FAST');
+            } catch (error) {
+              console.warn('Unable to place growth chart in PDF: ' + error.message);
+            }
+          });
+          y += rowHeight + (rowStart + chartCols < chartPages.length ? 2 : 3);
+        }
       }
 
       // ---- footer -------------------------------------------------------------
-      y += 6;
+      y += 4;
       const signatureWidth = 34;
       const signatureHeight = 12;
+      const countParagraphLines = (text, size, style, width) => {
+        const clean = String(text || '').replace(/<br\s*\/?>/gi, '\n').trim();
+        if (!clean) {
+          return 0;
+        }
+        setFont(size, style);
+        return pdf.splitTextToSize(clean, width).length;
+      };
+      const sigBlockHeight = branding.signatureDataUrl ? signatureHeight + 1 : 6 + 1.5;
+      const leftTextHeight = (
+        countParagraphLines(branding.doctorName, SIZE.footer, 'bold', contentWidth * 0.5)
+        + countParagraphLines(branding.doctorDetails, SIZE.footer, 'normal', contentWidth * 0.5)
+      ) * lh(SIZE.footer);
+      const rightTextHeight = countParagraphLines(branding.footerText, SIZE.footerAddress, 'normal', contentWidth * 0.45) * lh(SIZE.footerAddress)
+        + Math.max(0, (SIZE.footer - SIZE.footerAddress) * PT_TO_MM);
+      const footerHeight = sigBlockHeight + Math.max(leftTextHeight, rightTextHeight) + 0.5;
+
+      ensureSpace(footerHeight);
+      y = Math.max(y, pageBottom - footerHeight);
+
       if (branding.signatureDataUrl) {
-        ensureSpace(signatureHeight + lh(SIZE.footer) * 3);
         try {
           pdf.addImage(branding.signatureDataUrl, 'PNG', left, y, signatureWidth, signatureHeight, undefined, 'FAST');
         } catch (error) {
@@ -3747,7 +3803,6 @@
         }
         y += signatureHeight + 1;
       } else {
-        ensureSpace(lh(SIZE.footer) * 3 + 6);
         y += 6;
         pdf.setDrawColor(17);
         pdf.setLineWidth(0.3);
@@ -4569,6 +4624,7 @@
         // breaks land between elements instead of slicing through a table row.
         // The stored/WhatsApp copy is still a generated PDF - see
         // ensurePrescriptionSaved() - because Storage needs an actual file.
+        syncPrintPaginationMode();
         window.print();
         ensurePrescriptionSaved().catch((error) => {
           console.warn(`Prescription background save failed: ${error.message}`);
@@ -4677,6 +4733,7 @@
       document.body.classList.toggle('preview-without-header', !printWithHeaderEnabled);
       document.body.classList.toggle('print-with-header', printWithHeaderEnabled);
       updateHeaderModeButtons();
+      syncPrintPaginationMode();
     }
 
     function setHeaderMode(enabled) {
@@ -4693,6 +4750,7 @@
     });
 
     applySavedPreviewSettings();
+    window.addEventListener('beforeprint', syncPrintPaginationMode);
     window.addEventListener('storage', (event) => {
       if (event.key === PRINT_HEADER_MODE_STORAGE_KEY) {
         applySavedPreviewSettings();
@@ -4714,12 +4772,5 @@
       });
     });
   </script>
-  <style>
-    @media (max-width: 640px) {
-      .mini-chart-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-  </style>
 </body>
 </html>
