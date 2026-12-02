@@ -2744,6 +2744,9 @@
     let selectedMeasurementDateIso = '';
     let lastHistoryDebug = null;
     let isRestoringVitalsDraft = false;
+    let userModifiedVitalsInSession = false;
+    let loadedEditPrescriptionId = '';
+    let loadedEditPrescriptionRecord = null;
     let vitalsDraftCloudTimer = 0;
     const CHART_ASSET_VERSION = '2026-07-15-who-0to5-curves-added';
     const CHART_PREVIEW_VERSION = 'preview-rebuilt-2026-06-white-bg-bold-line';
@@ -4323,8 +4326,134 @@
       return true;
     }
 
+    function applyVitalsRecordToInputs(vitalsSource = {}, measuredAtValue = null) {
+      isRestoringVitalsDraft = true;
+      metricInputs.weight.value = vitalsSource.weight || '';
+      metricInputs.height.value = vitalsSource.height || vitalsSource.lengthHeight || '';
+      metricInputs.head.value = vitalsSource.head || vitalsSource.headCircumference || '';
+      metricInputs.temp.value = vitalsSource.temp || '';
+      metricInputs.pulse.value = vitalsSource.pulse || '';
+      metricInputs.respiratoryRate.value = vitalsSource.respiratoryRate || '';
+      metricInputs.spo2.value = vitalsSource.spo2 || '';
+      metricInputs.systolic.value = vitalsSource.systolic || '';
+      metricInputs.diastolic.value = vitalsSource.diastolic || '';
+      if (measuredAtValue) {
+        setSelectedMeasurementDate(measuredAtValue, { refresh: false, autosave: false });
+      }
+      isRestoringVitalsDraft = false;
+      updatePreview();
+      refreshGeneratedChartsIfPresent();
+    }
+
+    function mergeEditVitalsSources(sources = []) {
+      const merged = {};
+      const keys = ['weight', 'height', 'lengthHeight', 'head', 'headCircumference', 'temp', 'pulse', 'respiratoryRate', 'spo2', 'systolic', 'diastolic'];
+      sources.forEach((src) => {
+        if (!src || typeof src !== 'object') {
+          return;
+        }
+        keys.forEach((key) => {
+          const val = src[key];
+          if ((merged[key] === undefined || merged[key] === '') && val !== undefined && val !== null && String(val).trim() !== '') {
+            merged[key] = String(val).trim();
+          }
+        });
+      });
+      if (!merged.height && merged.lengthHeight) {
+        merged.height = merged.lengthHeight;
+      }
+      if (!merged.head && merged.headCircumference) {
+        merged.head = merged.headCircumference;
+      }
+      return merged;
+    }
+
+    function findMatchingMeasurementEntry(patientRecord, referenceIso) {
+      const historyList = Array.isArray(patientRecord?.measurementHistory) ? patientRecord.measurementHistory : [];
+      if (!historyList.length) {
+        return patientRecord?.lastMeasurementRecord || null;
+      }
+      if (referenceIso) {
+        const refDay = String(referenceIso).slice(0, 10);
+        const sameDay = historyList.find((entry) => {
+          const entryIso = entry?.measuredAt || entry?.createdAtIso || '';
+          return entryIso && String(entryIso).slice(0, 10) === refDay;
+        });
+        if (sameDay) {
+          return sameDay;
+        }
+      }
+      return patientRecord?.lastMeasurementRecord || historyList[0] || null;
+    }
+
+    async function loadEditPrescriptionRecord(editId) {
+      const normalizedEditId = String(editId || '').trim();
+      if (!normalizedEditId || !db) {
+        return null;
+      }
+      if (loadedEditPrescriptionId === normalizedEditId && loadedEditPrescriptionRecord) {
+        return loadedEditPrescriptionRecord;
+      }
+      try {
+        const snapshot = await getDoc(doc(db, FIREBASE_COLLECTIONS.history, normalizedEditId));
+        if (snapshot.exists()) {
+          loadedEditPrescriptionId = normalizedEditId;
+          loadedEditPrescriptionRecord = { id: snapshot.id, ...snapshot.data() };
+          return loadedEditPrescriptionRecord;
+        }
+      } catch (error) {
+        console.warn(`Unable to load prescription vitals for edit: ${error.message}`);
+      }
+      return null;
+    }
+
+    async function restoreVitalsForEdit(patientRecord, editId, hasActiveDraft = false) {
+      if (!editId || hasActiveDraft || userModifiedVitalsInSession) {
+        return false;
+      }
+
+      const cloudDraftValues = hasVitalsDraftValues(patientRecord?.activeConsultVitalsDraft)
+        ? patientRecord.activeConsultVitalsDraft.values
+        : null;
+      const immediateMatch = findMatchingMeasurementEntry(patientRecord, '');
+      const immediateVitals = mergeEditVitalsSources([
+        loadedEditPrescriptionRecord,
+        immediateMatch,
+        cloudDraftValues,
+        patientRecord?.lastMeasurementRecord
+      ]);
+      if (Object.keys(immediateVitals).length > 0 && !userModifiedVitalsInSession) {
+        applyVitalsRecordToInputs(
+          immediateVitals,
+          loadedEditPrescriptionRecord?.measuredAt || loadedEditPrescriptionRecord?.createdAtIso || immediateMatch?.measuredAt || null
+        );
+      }
+
+      const editRecord = await loadEditPrescriptionRecord(editId);
+      if (userModifiedVitalsInSession) {
+        return false;
+      }
+      const refIso = editRecord?.measuredAt || editRecord?.createdAtIso || '';
+      const matchedMeasurement = findMatchingMeasurementEntry(patientRecord, refIso);
+      const mergedVitals = mergeEditVitalsSources([
+        editRecord,
+        matchedMeasurement,
+        cloudDraftValues,
+        patientRecord?.lastMeasurementRecord
+      ]);
+      if (!Object.keys(mergedVitals).length) {
+        return false;
+      }
+
+      applyVitalsRecordToInputs(mergedVitals, refIso || matchedMeasurement?.measuredAt || null);
+      maybeAutoPreviewChart();
+      return true;
+    }
+
     function applyPatientRecord(patientRecord) {
-      clearMeasurementInputs();
+      if (!userModifiedVitalsInSession) {
+        clearMeasurementInputs();
+      }
       currentPatientRecord = patientRecord || null;
       childNameInput.value = patientRecord.childName || '';
       parentNameInput.value = patientRecord.parentName || '';
@@ -4334,7 +4463,13 @@
       updateAge();
       updatePageMeta(patientRecord);
       setPatientGrowthHistory(patientRecord.measurementHistory || (patientRecord.lastMeasurementRecord ? [patientRecord.lastMeasurementRecord] : []));
-      restoreVitalsDraft(patientRecord.patientId || patientIdInput.value, patientRecord.activeConsultVitalsDraft || null);
+      if (!userModifiedVitalsInSession) {
+        const restoredDraft = restoreVitalsDraft(patientRecord.patientId || patientIdInput.value, patientRecord.activeConsultVitalsDraft || null);
+        const editId = getEditIdFromUrl();
+        if (editId) {
+          void restoreVitalsForEdit(patientRecord, editId, restoredDraft);
+        }
+      }
     }
 
     async function fetchPatientRecord(patientId) {
@@ -4813,6 +4948,7 @@
           head: vitalsPatch.head ?? current.head ?? '',
           spo2: vitalsPatch.spo2 ?? current.spo2 ?? '',
           pulse: vitalsPatch.pulse ?? current.pulse ?? '',
+          respiratoryRate: vitalsPatch.respiratoryRate ?? current.respiratoryRate ?? '',
           systolic: vitalsPatch.systolic ?? current.systolic ?? '',
           diastolic: vitalsPatch.diastolic ?? current.diastolic ?? '',
           temp: vitalsPatch.temp ?? current.temp ?? '',
@@ -5736,10 +5872,16 @@
 
     Object.values(metricInputs).forEach((input) => {
       input.addEventListener('input', () => {
+        if (!isRestoringVitalsDraft) {
+          userModifiedVitalsInSession = true;
+        }
         updatePreview();
         saveVitalsDraft();
       });
       input.addEventListener('change', () => {
+        if (!isRestoringVitalsDraft) {
+          userModifiedVitalsInSession = true;
+        }
         updatePreview();
         saveVitalsDraft();
         maybeAutoPreviewChart();

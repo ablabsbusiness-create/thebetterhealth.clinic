@@ -538,7 +538,8 @@
          (allergy, symptoms, diagnosis, the patient band) on exactly the chosen
          point size. Every other ratio below is unchanged, so the size hierarchy
          across the sheet stays as designed. */
-      --rx-fs: calc(var(--rx-font-size, 8px) * 1.6964);
+      --rx-fit-scale: 1;
+      --rx-fs: calc(var(--rx-font-size, 8px) * 1.6964 * var(--rx-fit-scale, 1));
       /* Scale letterhead and footer chrome proportionally with --rx-fs so
          increasing the Font Size setting scales the header alongside the body,
          matching buildVectorPdf(). */
@@ -734,31 +735,49 @@
     .mini-chart-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 8px;
-      margin-top: 10px;
+      gap: 6px;
+      margin: 10px auto 0;
       align-items: start;
       width: 100%;
       page-break-inside: avoid;
     }
 
+    /* Keep each chart ~15% larger than the original 4-column baseline (~28% width). */
     .mini-chart-grid.charts-1 {
       grid-template-columns: minmax(0, 1fr);
-      max-width: 74mm;
+      max-width: 28%;
     }
 
     .mini-chart-grid.charts-2 {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      max-width: 140mm;
+      max-width: 58%;
     }
 
     .mini-chart-grid.charts-3 {
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      max-width: 100%;
+      max-width: 87%;
     }
 
     .mini-chart-grid.charts-4 {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      max-width: 130mm;
+      max-width: 58%;
+    }
+
+    .rx-sheet.is-compact-fit .mini-chart-grid {
+      margin-top: 6px;
+      gap: 4px;
+    }
+
+    .rx-sheet.is-compact-fit .rx-footer {
+      padding-top: 8px;
+    }
+
+    .rx-sheet.is-compact-fit .signature-image {
+      height: 48px;
+    }
+
+    .rx-sheet.is-compact-fit .signature-line {
+      height: 40px;
     }
 
     .mini-chart-card {
@@ -809,7 +828,7 @@
     }
 
     .footer-address {
-      max-width: 48%;
+      max-width: 52%;
       text-align: right;
       font-size: calc(var(--rx-fs-chrome) * 0.643);
       line-height: 1.18;
@@ -1075,11 +1094,11 @@
       .rx-sheet {
         box-sizing: border-box;
         width: 100%;
-        /* Keep single-page prescriptions at full A4 height (295mm, safely
-           under 297mm to avoid a stray blank page) so margin-top:auto fixes
-           the signature and designation at the bottom of the printed page. */
+        /* Cap printed prescriptions to a single A4 page (295mm, safely under
+           297mm to avoid a blank second page) with signature fixed at bottom. */
         min-height: 295mm;
-        height: auto;
+        height: 295mm;
+        max-height: 295mm;
         padding: var(--rx-margin-top, 1cm) var(--rx-margin-right, 0.6cm) var(--rx-margin-bottom, 0.7cm) var(--rx-margin-left, 0cm);
         margin: 0;
         border: 0;
@@ -1088,18 +1107,13 @@
         /* Follow the configured Font Size. This used to be pinned at 10px,
            which silently shrank every browser-printed prescription. */
         font-size: var(--rx-fs);
-        overflow: visible;
+        overflow: hidden;
         display: flex;
         flex-direction: column;
-        -webkit-box-decoration-break: clone;
-        box-decoration-break: clone;
-      }
-
-      /* Multi-page prescriptions switch to block flow so tables and sections
-         paginate cleanly across pages without flex clipping. */
-      .rx-sheet.is-multipage-print {
-        display: block;
-        min-height: 0;
+        page-break-inside: avoid;
+        break-inside: avoid;
+        page-break-after: avoid;
+        break-after: avoid;
       }
 
       /* Nothing may be clipped or scrolled away on paper. */
@@ -1128,11 +1142,7 @@
 
       .rx-footer {
         margin-top: auto;
-        padding-top: 14px;
-      }
-
-      .rx-sheet.is-multipage-print .rx-footer {
-        margin-top: 12mm;
+        padding-top: 12px;
       }
 
       .billing-modal,
@@ -3073,12 +3083,12 @@
         <table class="medicine-table">
           <thead>
             <tr>
-              <th style="width: 6%"></th>
-              <th style="width: 28%">Medicines</th>
-              <th style="width: 14%">Quantity</th>
+              <th style="width: 5%"></th>
+              <th style="width: 34%">Medicines</th>
+              <th style="width: 13%">Quantity</th>
               <th style="width: 15%">Frequency</th>
               <th style="width: 13%">Duration</th>
-              <th style="width: 24%">Remark</th>
+              <th style="width: 20%">Remark</th>
             </tr>
           </thead>
           <tbody>
@@ -3136,11 +3146,27 @@
         return;
       }
       const prevMinHeight = rxSheet.style.minHeight;
+      const prevHeight = rxSheet.style.height;
+      rxSheet.classList.remove('is-multipage-print', 'is-compact-fit');
+      rxSheet.style.setProperty('--rx-fit-scale', '1');
       rxSheet.style.minHeight = '0px';
-      const naturalHeightPx = rxSheet.scrollHeight;
+      rxSheet.style.height = 'auto';
+
+      // 295mm at 96dpi (~1115px) keeps the entire prescription on 1 A4 page.
+      const MAX_SINGLE_PAGE_PX = 1115;
+      if (rxSheet.scrollHeight > MAX_SINGLE_PAGE_PX) {
+        rxSheet.classList.add('is-compact-fit');
+        const fitScales = [0.95, 0.90, 0.85, 0.80, 0.75, 0.70, 0.65];
+        for (const scale of fitScales) {
+          rxSheet.style.setProperty('--rx-fit-scale', String(scale));
+          if (rxSheet.scrollHeight <= MAX_SINGLE_PAGE_PX) {
+            break;
+          }
+        }
+      }
+
       rxSheet.style.minHeight = prevMinHeight;
-      // 295mm at 96dpi (~1115px) leaves a 2mm buffer under A4's 297mm.
-      rxSheet.classList.toggle('is-multipage-print', naturalHeightPx > 1115);
+      rxSheet.style.height = prevHeight;
     }
 
     function buildPreviewHtml() {
@@ -3425,193 +3451,199 @@
     }
 
     // Draws the prescription with jsPDF's own text and vector primitives rather
-    // than pasting a rasterised screenshot of the sheet. Text stays selectable
-    // and searchable, the file drops by an order of magnitude, and page breaks
-    // land between blocks instead of slicing a table row in half. Growth charts
-    // and the signature stay images because that is what produces them.
+    // than pasting a rasterised screenshot of the sheet. Capped to a single A4
+    // page by stepping down the layout scale whenever dense content would
+    // otherwise spill onto a second page.
     function buildVectorPdf({ draft, chartRecord, branding, patientId, forceHeader = false, embeddedFont = null }) {
       const layout = normalizePrescriptionLayout(branding);
-      const base = layout.prescriptionFontSize;
+      const configuredBase = layout.prescriptionFontSize;
       const margins = layout.prescriptionMarginsCm;
-      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-      const font = embeddedFont
-        ? registerPdfEmbeddedFont(pdf, embeddedFont)
-        : getPdfFontName(layout.prescriptionFontFamily);
-
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      const left = margins.left * 10;
-      const top = margins.top * 10;
-      const contentWidth = pageWidth - left - (margins.right * 10);
-      const pageBottom = pageHeight - (margins.bottom * 10);
-
-      // The same proportions the sheet's CSS uses, restated against the base
-      // point size so the PDF and the screen agree at any Font Size setting.
-      const SIZE = {
-        clinicTitle: base * 1.3613,
-        clinicAddress: base * 0.9542,
-        doctorName: base,
-        doctorDetails: base * 0.9542,
-        row: base,
-        table: base * 0.9542,
-        tableHead: base * 0.85,
-        composition: base * 0.7723,
-        sub: base * 0.7265,
-        chartCaption: base * 0.8639,
-        footer: base * 0.9084,
-        footerAddress: base * 0.818
-      };
-
-      const PT_TO_MM = 25.4 / 72;
-      const lh = (size) => size * PT_TO_MM * 1.3;
-      let y = top;
-
-      const setFont = (size, style = 'normal') => {
-        pdf.setFont(font, style);
-        pdf.setFontSize(size);
-      };
-
-      const ensureSpace = (needed) => {
-        if (y + needed > pageBottom) {
-          pdf.addPage('a4', 'portrait');
-          y = top;
-        }
-      };
-
-      const baseline = (size) => y + size * PT_TO_MM;
-
-      const drawParagraph = (text, x, size, style, width, align) => {
-        const clean = String(text || '').replace(/<br\s*\/?>/gi, '\n').trim();
-        if (!clean) {
-          return;
-        }
-        setFont(size, style);
-        const lines = pdf.splitTextToSize(clean, width);
-        lines.forEach((line) => {
-          ensureSpace(lh(size));
-          setFont(size, style);
-          pdf.text(line, x, baseline(size), align ? { align } : undefined);
-          y += lh(size);
-        });
-      };
-
-      const drawLabelledRow = (label, value) => {
-        const text = String(value || '').trim();
-        if (!text || text === '-') {
-          return;
-        }
-        const labelText = label + ': ';
-        setFont(SIZE.row, 'bold');
-        const labelWidth = pdf.getTextWidth(labelText);
-        setFont(SIZE.row, 'normal');
-        const lines = pdf.splitTextToSize(text, Math.max(20, contentWidth - labelWidth));
-
-        lines.forEach((line, index) => {
-          ensureSpace(lh(SIZE.row));
-          if (index === 0) {
-            setFont(SIZE.row, 'bold');
-            pdf.text(labelText, left, baseline(SIZE.row));
-          }
-          setFont(SIZE.row, 'normal');
-          pdf.text(line, left + labelWidth, baseline(SIZE.row));
-          y += lh(SIZE.row);
-        });
-      };
-
-      // ---- header ---------------------------------------------------------
       const showHeader = forceHeader || printWithHeaderEnabled;
-      if (showHeader) {
-        const colWidth = contentWidth * 0.55;
-        const headerTop = y;
 
-        drawParagraph(branding.clinicTitle, left, SIZE.clinicTitle, 'bold', colWidth);
-        drawParagraph(branding.clinicAddress, left, SIZE.clinicAddress, 'normal', colWidth);
-        const leftBottom = y;
+      const renderPass = (scale) => {
+        const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+        const font = embeddedFont
+          ? registerPdfEmbeddedFont(pdf, embeddedFont)
+          : getPdfFontName(layout.prescriptionFontFamily);
 
-        // Start the right column so its first baseline matches the clinic
-        // title's. Both columns share headerTop, but the larger title sits on
-        // a lower baseline, which left the two blocks visibly out of line.
-        y = headerTop + (SIZE.clinicTitle - SIZE.doctorName) * PT_TO_MM;
-        const rightX = left + contentWidth;
-        drawParagraph(branding.doctorName, rightX, SIZE.doctorName, 'bold', contentWidth * 0.42, 'right');
-        drawParagraph(branding.doctorDetails, rightX, SIZE.doctorDetails, 'normal', contentWidth * 0.42, 'right');
+        const pageWidth = pdf.internal.pageSize.getWidth();
+        const pageHeight = pdf.internal.pageSize.getHeight();
+        const left = margins.left * 10;
+        const top = margins.top * 10;
+        const contentWidth = pageWidth - left - (margins.right * 10);
+        const pageBottom = pageHeight - (margins.bottom * 10);
+        const base = configuredBase * scale;
 
-        y = Math.max(leftBottom, y) + 2;
-        pdf.setDrawColor(119);
-        pdf.setLineWidth(0.3);
-        pdf.line(left, y, left + contentWidth, y);
-        y += 4;
-      }
+        // The same proportions the sheet's CSS uses, restated against the base
+        // point size so the PDF and the screen agree at any Font Size setting.
+        const SIZE = {
+          clinicTitle: base * 1.3613,
+          clinicAddress: base * 0.9542,
+          doctorName: base,
+          doctorDetails: base * 0.9542,
+          row: base,
+          table: base * 0.9542,
+          tableHead: base * 0.85,
+          composition: base * 0.7723,
+          sub: base * 0.7265,
+          chartCaption: base * 0.8639,
+          footer: base * 0.9084,
+          footerAddress: base * 0.818
+        };
 
-      // ---- patient band ----------------------------------------------------
-      const bandCols = [
-        [
-          ['Name', chartRecord?.childName || '-'],
-          ['Age/Sex', formatCompactAge(chartRecord?.age || '-') + ' / ' + (chartRecord?.gender || '-')],
-          ['Office ID', patientId]
-        ],
-        [
-          ['Date', formatShortDate(new Date().toISOString())],
-          ['Mobile', chartRecord?.phone || '-']
-        ],
-        [
-          ['Weight', (chartRecord?.weight || '-') + ' kg'],
-          ['Height', (chartRecord?.height || '-') + ' cm']
-        ]
-      ];
-      const bandRows = Math.max.apply(null, bandCols.map((col) => col.length));
-      const bandHeight = bandRows * lh(SIZE.row) + 4;
-      ensureSpace(bandHeight);
-      pdf.setDrawColor(200);
-      pdf.setLineWidth(0.2);
-      pdf.rect(left, y, contentWidth, bandHeight);
+        const PT_TO_MM = 25.4 / 72;
+        const lh = (size) => size * PT_TO_MM * (scale < 0.9 ? 1.2 : 1.3);
+        let y = top;
+        let overflowed = false;
 
-      const bandColWidth = contentWidth / 3;
-      bandCols.forEach((col, colIndex) => {
-        let cellY = y + 2;
-        const cellX = left + colIndex * bandColWidth + 2;
-        col.forEach((entry) => {
-          const labelText = entry[0] + ': ';
+        const setFont = (size, style = 'normal') => {
+          pdf.setFont(font, style);
+          pdf.setFontSize(size);
+        };
+
+        const checkSpace = (needed) => {
+          if (y + needed > pageBottom) {
+            overflowed = true;
+          }
+        };
+
+        const baseline = (size) => y + size * PT_TO_MM;
+
+        const drawParagraph = (text, x, size, style, width, align) => {
+          const clean = String(text || '').replace(/<br\s*\/?>/gi, '\n').trim();
+          if (!clean) {
+            return;
+          }
+          setFont(size, style);
+          const lines = pdf.splitTextToSize(clean, width);
+          lines.forEach((line) => {
+            checkSpace(lh(size));
+            setFont(size, style);
+            pdf.text(line, x, baseline(size), align ? { align } : undefined);
+            y += lh(size);
+          });
+        };
+
+        const drawLabelledRow = (label, value) => {
+          const text = String(value || '').trim();
+          if (!text || text === '-') {
+            return;
+          }
+          const labelText = label + ': ';
           setFont(SIZE.row, 'bold');
-          pdf.text(labelText, cellX, cellY + SIZE.row * PT_TO_MM);
           const labelWidth = pdf.getTextWidth(labelText);
           setFont(SIZE.row, 'normal');
-          const valueLine = pdf.splitTextToSize(String(entry[1]), Math.max(10, bandColWidth - labelWidth - 4))[0] || '';
-          pdf.text(valueLine, cellX + labelWidth, cellY + SIZE.row * PT_TO_MM);
-          cellY += lh(SIZE.row);
+          const firstLineAvail = Math.max(20, contentWidth - labelWidth);
+          const firstLineWords = pdf.splitTextToSize(text, firstLineAvail);
+          const firstLine = firstLineWords[0] || '';
+          const remainderText = text.slice(firstLine.length).trimStart();
+          const wrappedLines = remainderText ? pdf.splitTextToSize(remainderText, contentWidth) : [];
+
+          checkSpace(lh(SIZE.row));
+          setFont(SIZE.row, 'bold');
+          pdf.text(labelText, left, baseline(SIZE.row));
+          setFont(SIZE.row, 'normal');
+          pdf.text(firstLine, left + labelWidth, baseline(SIZE.row));
+          y += lh(SIZE.row);
+
+          wrappedLines.forEach((line) => {
+            checkSpace(lh(SIZE.row));
+            setFont(SIZE.row, 'normal');
+            pdf.text(line, left, baseline(SIZE.row));
+            y += lh(SIZE.row);
+          });
+        };
+
+        // ---- header ---------------------------------------------------------
+        if (showHeader) {
+          const colWidth = contentWidth * 0.50;
+          const headerTop = y;
+
+          drawParagraph(branding.clinicTitle, left, SIZE.clinicTitle, 'bold', colWidth);
+          drawParagraph(branding.clinicAddress, left, SIZE.clinicAddress, 'normal', colWidth);
+          const leftBottom = y;
+
+          y = headerTop + (SIZE.clinicTitle - SIZE.doctorName) * PT_TO_MM;
+          const rightX = left + contentWidth;
+          drawParagraph(branding.doctorName, rightX, SIZE.doctorName, 'bold', contentWidth * 0.48, 'right');
+          drawParagraph(branding.doctorDetails, rightX, SIZE.doctorDetails, 'normal', contentWidth * 0.48, 'right');
+
+          y = Math.max(leftBottom, y) + 2 * scale;
+          pdf.setDrawColor(119);
+          pdf.setLineWidth(0.3);
+          pdf.line(left, y, left + contentWidth, y);
+          y += 3.5 * scale;
+        }
+
+        // ---- patient band ----------------------------------------------------
+        const bandCols = [
+          [
+            ['Name', chartRecord?.childName || '-'],
+            ['Age/Sex', formatCompactAge(chartRecord?.age || '-') + ' / ' + (chartRecord?.gender || '-')],
+            ['Office ID', patientId]
+          ],
+          [
+            ['Date', formatShortDate(new Date().toISOString())],
+            ['Mobile', chartRecord?.phone || '-']
+          ],
+          [
+            ['Weight', (chartRecord?.weight || '-') + ' kg'],
+            ['Height', (chartRecord?.height || '-') + ' cm']
+          ]
+        ];
+        const bandRows = Math.max.apply(null, bandCols.map((col) => col.length));
+        const bandPadY = 1.8 * scale;
+        const bandHeight = bandRows * lh(SIZE.row) + bandPadY * 2;
+        checkSpace(bandHeight);
+        pdf.setDrawColor(200);
+        pdf.setLineWidth(0.2);
+        pdf.rect(left, y, contentWidth, bandHeight);
+
+        const bandColWidth = contentWidth / 3;
+        bandCols.forEach((col, colIndex) => {
+          let cellY = y + bandPadY;
+          const cellX = left + colIndex * bandColWidth + 2;
+          col.forEach((entry) => {
+            const labelText = entry[0] + ': ';
+            setFont(SIZE.row, 'bold');
+            pdf.text(labelText, cellX, cellY + SIZE.row * PT_TO_MM);
+            const labelWidth = pdf.getTextWidth(labelText);
+            setFont(SIZE.row, 'normal');
+            const valueLine = pdf.splitTextToSize(String(entry[1]), Math.max(10, bandColWidth - labelWidth - 4))[0] || '';
+            pdf.text(valueLine, cellX + labelWidth, cellY + SIZE.row * PT_TO_MM);
+            cellY += lh(SIZE.row);
+          });
         });
-      });
-      y += bandHeight + 3;
+        y += bandHeight + 2.5 * scale;
 
-      // ---- clinical rows ---------------------------------------------------
-      const sections = draft?.sections || {};
-      const sectionDetails = draft?.sectionDetails || {};
-      const notesText = typeof draft?.notes === 'string' && draft.notes.trim()
-        ? draft.notes.trim()
-        : (Array.isArray(sections.Notes) ? sections.Notes.join(', ') : '');
+        // ---- clinical rows ---------------------------------------------------
+        const sections = draft?.sections || {};
+        const sectionDetails = draft?.sectionDetails || {};
+        const notesText = typeof draft?.notes === 'string' && draft.notes.trim()
+          ? draft.notes.trim()
+          : (Array.isArray(sections.Notes) ? sections.Notes.join(', ') : '');
 
-      drawLabelledRow('Allergy', formatAllergyText(draft?.allergy));
-      drawLabelledRow('Symptoms', formatDetailedSelections(sections.Symptoms, sectionDetails.Symptoms, 'Symptoms'));
-      drawLabelledRow('Past Medical History', formatDetailedSelections(sections['Past Medical History']));
-      drawLabelledRow('Finding', formatDetailedSelections(sections.Finding, sectionDetails.Finding, 'Finding'));
-      drawLabelledRow('Notes', notesText);
-      drawLabelledRow('Diagnosis', formatDetailedSelections(sections.Diagnosis));
-      drawLabelledRow('Investigation', formatDetailedSelections(sections.Investigation));
+        drawLabelledRow('Allergy', formatAllergyText(draft?.allergy));
+        drawLabelledRow('Symptoms', formatDetailedSelections(sections.Symptoms, sectionDetails.Symptoms, 'Symptoms'));
+        drawLabelledRow('Past Medical History', formatDetailedSelections(sections['Past Medical History']));
+        drawLabelledRow('Finding', formatDetailedSelections(sections.Finding, sectionDetails.Finding, 'Finding'));
+        drawLabelledRow('Notes', notesText);
+        drawLabelledRow('Diagnosis', formatDetailedSelections(sections.Diagnosis));
+        drawLabelledRow('Investigation', formatDetailedSelections(sections.Investigation));
 
-      // ---- medicine table ---------------------------------------------------
-      const medicineRows = getMedicineRows(draft, layout.prescriptionFrequencyFormat);
-      if (medicineRows.length) {
-        y += 2;
-        const COLS = [0.06, 0.28, 0.14, 0.15, 0.13, 0.24].map((fraction) => contentWidth * fraction);
-        const colX = [];
-        COLS.reduce((acc, width, index) => {
-          colX[index] = left + acc;
-          return acc + width;
-        }, 0);
-        const headerHeight = lh(SIZE.tableHead) + 2;
+        // ---- medicine table ---------------------------------------------------
+        const medicineRows = getMedicineRows(draft, layout.prescriptionFrequencyFormat);
+        if (medicineRows.length) {
+          y += 2 * scale;
+          const COLS = [0.05, 0.34, 0.13, 0.15, 0.13, 0.20].map((fraction) => contentWidth * fraction);
+          const colX = [];
+          COLS.reduce((acc, width, index) => {
+            colX[index] = left + acc;
+            return acc + width;
+          }, 0);
+          const headerHeight = lh(SIZE.tableHead) + 2 * scale;
 
-        const drawTableHead = () => {
-          ensureSpace(headerHeight + lh(SIZE.table) * 2);
+          checkSpace(headerHeight + lh(SIZE.table));
           pdf.setFillColor(243, 244, 246);
           pdf.setDrawColor(150);
           pdf.setLineWidth(0.2);
@@ -3621,208 +3653,207 @@
             if (!label) {
               return;
             }
-            pdf.text(label, colX[index] + COLS[index] / 2, y + headerHeight - 1.4, { align: 'center' });
+            pdf.text(label, colX[index] + COLS[index] / 2, y + headerHeight - 1.3 * scale, { align: 'center' });
           });
           y += headerHeight;
-        };
 
-        drawTableHead();
+          medicineRows.forEach((row, index) => {
+            const formPrefix = String(row.formPrefix || '').trim();
+            const brandText = String(row.brandText || row.medicineName || row.medicine || '').trim();
+            const fullBrandText = formPrefix ? `${formPrefix} ${brandText}` : brandText;
 
-        medicineRows.forEach((row, index) => {
-          const formPrefix = String(row.formPrefix || '').trim();
-          const brandText = String(row.brandText || row.medicineName || row.medicine || '').trim();
-
-          setFont(SIZE.table, 'bold');
-          const brandWidth = COLS[1] - 4 - (formPrefix ? pdf.getTextWidth(formPrefix + ' ') : 0);
-          const brandLines = pdf.splitTextToSize(brandText, Math.max(10, brandWidth));
-          setFont(SIZE.composition, 'italic');
-          const compLines = row.compositionLine
-            ? pdf.splitTextToSize(String(row.compositionLine).toUpperCase(), COLS[1] - 4)
-            : [];
-          setFont(SIZE.table, 'bold');
-          const doseLines = pdf.splitTextToSize(String(row.dose || '-'), COLS[2] - 3);
-          const freqLines = pdf.splitTextToSize(String(row.timing || '-'), COLS[3] - 3);
-          const durLines = pdf.splitTextToSize(String(row.duration || '-'), COLS[4] - 3);
-          setFont(SIZE.table, 'normal');
-          const remarkLines = row.note ? pdf.splitTextToSize(String(row.note).trim(), COLS[5] - 4) : [];
-          setFont(SIZE.sub, 'italic');
-          const foodLines = row.food ? pdf.splitTextToSize(String(row.food), COLS[3] - 3) : [];
-
-          const nameHeight = brandLines.length * lh(SIZE.table) + compLines.length * lh(SIZE.composition);
-          const qtyHeight = doseLines.length * lh(SIZE.table);
-          const freqHeight = freqLines.length * lh(SIZE.table) + foodLines.length * lh(SIZE.sub);
-          const otherHeight = Math.max(freqHeight, durLines.length * lh(SIZE.table), remarkLines.length * lh(SIZE.table));
-          const rowHeight = Math.max(nameHeight, qtyHeight, otherHeight) + 2.6;
-
-          // Keep the row whole: start a new page and repeat the head rather
-          // than splitting a medicine across the break.
-          if (y + rowHeight > pageBottom) {
-            pdf.addPage('a4', 'portrait');
-            y = top;
-            drawTableHead();
-          }
-
-          pdf.setDrawColor(150);
-          pdf.setLineWidth(0.2);
-          COLS.forEach((width, colIndex) => {
-            pdf.rect(colX[colIndex], y, width, rowHeight);
-          });
-
-          setFont(SIZE.table, 'bold');
-          pdf.text(String(index + 1), colX[0] + COLS[0] / 2, y + lh(SIZE.table), { align: 'center' });
-
-          // Medicines: form in normal weight, brand in bold, composition under.
-          let cellY = y + 1;
-          let nameX = colX[1] + 2;
-          if (formPrefix) {
-            setFont(SIZE.table, 'normal');
-            pdf.text(formPrefix + ' ', nameX, cellY + SIZE.table * PT_TO_MM);
-            nameX += pdf.getTextWidth(formPrefix + ' ');
-          }
-          brandLines.forEach((line, lineIndex) => {
             setFont(SIZE.table, 'bold');
-            pdf.text(line, lineIndex === 0 ? nameX : colX[1] + 2, cellY + SIZE.table * PT_TO_MM);
-            cellY += lh(SIZE.table);
-          });
-          compLines.forEach((line) => {
+            const fullBrandLines = pdf.splitTextToSize(fullBrandText, Math.max(12, COLS[1] - 4));
             setFont(SIZE.composition, 'italic');
-            pdf.text(line, colX[1] + 2, cellY + SIZE.composition * PT_TO_MM);
-            cellY += lh(SIZE.composition);
-          });
-
-          // Quantity: dose centred.
-          cellY = y + 1;
-          doseLines.forEach((line) => {
+            const compLines = row.compositionLine
+              ? pdf.splitTextToSize(String(row.compositionLine).toUpperCase(), Math.max(12, COLS[1] - 4))
+              : [];
             setFont(SIZE.table, 'bold');
-            pdf.text(line, colX[2] + COLS[2] / 2, cellY + SIZE.table * PT_TO_MM, { align: 'center' });
-            cellY += lh(SIZE.table);
-          });
-
-          // Frequency and Duration: bold, centred.
-          [[freqLines, 3], [durLines, 4]].forEach((entry) => {
-            let entryY = y + 1;
-            entry[0].forEach((line) => {
-              setFont(SIZE.table, 'bold');
-              pdf.text(line, colX[entry[1]] + COLS[entry[1]] / 2, entryY + SIZE.table * PT_TO_MM, { align: 'center' });
-              entryY += lh(SIZE.table);
-            });
-          });
-
-          // Food instruction: small italic, centred beneath the frequency.
-          let foodY = y + 1 + freqLines.length * lh(SIZE.table);
-          foodLines.forEach((line) => {
-            setFont(SIZE.sub, 'italic');
-            pdf.text(line, colX[3] + COLS[3] / 2, foodY + SIZE.sub * PT_TO_MM, { align: 'center' });
-            foodY += lh(SIZE.sub);
-          });
-
-          // Remark: normal weight, left-aligned, unlike the centred bold cells.
-          let remarkY = y + 1;
-          remarkLines.forEach((line) => {
+            const doseLines = pdf.splitTextToSize(String(row.dose || '-'), Math.max(8, COLS[2] - 3));
+            const freqLines = pdf.splitTextToSize(String(row.timing || '-'), Math.max(8, COLS[3] - 3));
+            const durLines = pdf.splitTextToSize(String(row.duration || '-'), Math.max(8, COLS[4] - 3));
             setFont(SIZE.table, 'normal');
-            pdf.text(line, colX[5] + 2, remarkY + SIZE.table * PT_TO_MM);
-            remarkY += lh(SIZE.table);
+            const remarkLines = row.note ? pdf.splitTextToSize(String(row.note).trim(), Math.max(10, COLS[5] - 4)) : [];
+            setFont(SIZE.sub, 'italic');
+            const foodLines = row.food ? pdf.splitTextToSize(String(row.food), Math.max(8, COLS[3] - 3)) : [];
+
+            const nameHeight = fullBrandLines.length * lh(SIZE.table) + compLines.length * lh(SIZE.composition);
+            const qtyHeight = doseLines.length * lh(SIZE.table);
+            const freqHeight = freqLines.length * lh(SIZE.table) + foodLines.length * lh(SIZE.sub);
+            const otherHeight = Math.max(freqHeight, durLines.length * lh(SIZE.table), remarkLines.length * lh(SIZE.table));
+            const rowHeight = Math.max(nameHeight, qtyHeight, otherHeight) + 2.4 * scale;
+
+            checkSpace(rowHeight);
+
+            pdf.setDrawColor(150);
+            pdf.setLineWidth(0.2);
+            COLS.forEach((width, colIndex) => {
+              pdf.rect(colX[colIndex], y, width, rowHeight);
+            });
+
+            setFont(SIZE.table, 'bold');
+            pdf.text(String(index + 1), colX[0] + COLS[0] / 2, y + lh(SIZE.table), { align: 'center' });
+
+            // Medicines: form in normal weight ahead of bold brand, wrapped across full column width.
+            let cellY = y + 1 * scale;
+            fullBrandLines.forEach((line, lineIndex) => {
+              if (lineIndex === 0 && formPrefix && line.startsWith(formPrefix)) {
+                const rest = line.slice(formPrefix.length);
+                setFont(SIZE.table, 'normal');
+                pdf.text(formPrefix, colX[1] + 2, cellY + SIZE.table * PT_TO_MM);
+                const prefixWidth = pdf.getTextWidth(formPrefix);
+                setFont(SIZE.table, 'bold');
+                pdf.text(rest, colX[1] + 2 + prefixWidth, cellY + SIZE.table * PT_TO_MM);
+              } else {
+                setFont(SIZE.table, 'bold');
+                pdf.text(line, colX[1] + 2, cellY + SIZE.table * PT_TO_MM);
+              }
+              cellY += lh(SIZE.table);
+            });
+            compLines.forEach((line) => {
+              setFont(SIZE.composition, 'italic');
+              pdf.text(line, colX[1] + 2, cellY + SIZE.composition * PT_TO_MM);
+              cellY += lh(SIZE.composition);
+            });
+
+            // Quantity: dose centred.
+            cellY = y + 1 * scale;
+            doseLines.forEach((line) => {
+              setFont(SIZE.table, 'bold');
+              pdf.text(line, colX[2] + COLS[2] / 2, cellY + SIZE.table * PT_TO_MM, { align: 'center' });
+              cellY += lh(SIZE.table);
+            });
+
+            // Frequency and Duration: bold, centred.
+            [[freqLines, 3], [durLines, 4]].forEach((entry) => {
+              let entryY = y + 1 * scale;
+              entry[0].forEach((line) => {
+                setFont(SIZE.table, 'bold');
+                pdf.text(line, colX[entry[1]] + COLS[entry[1]] / 2, entryY + SIZE.table * PT_TO_MM, { align: 'center' });
+                entryY += lh(SIZE.table);
+              });
+            });
+
+            // Food instruction: small italic, centred beneath the frequency.
+            let foodY = y + 1 * scale + freqLines.length * lh(SIZE.table);
+            foodLines.forEach((line) => {
+              setFont(SIZE.sub, 'italic');
+              pdf.text(line, colX[3] + COLS[3] / 2, foodY + SIZE.sub * PT_TO_MM, { align: 'center' });
+              foodY += lh(SIZE.sub);
+            });
+
+            // Remark: normal weight, left-aligned, unlike the centred bold cells.
+            let remarkY = y + 1 * scale;
+            remarkLines.forEach((line) => {
+              setFont(SIZE.table, 'normal');
+              pdf.text(line, colX[5] + 2, remarkY + SIZE.table * PT_TO_MM);
+              remarkY += lh(SIZE.table);
+            });
+
+            y += rowHeight;
           });
-
-          y += rowHeight;
-        });
-        y += 3;
-      }
-
-      // ---- instructions ------------------------------------------------------
-      const instructions = sections.Instruction || [];
-      if (instructions.length) {
-        drawLabelledRow('Instruction', formatInstructionText(instructions));
-        y += 2;
-      }
-
-      // ---- growth charts -----------------------------------------------------
-      const chartPages = (chartRecord?.chartPages || [])
-        .slice(0, 4)
-        .filter((page) => page && (page.miniDataUrl || page.dataUrl));
-      if (chartPages.length) {
-        const gap = 3;
-        const chartCols = chartPages.length === 4 ? 2 : chartPages.length;
-        const maxChartWidth = chartPages.length === 1
-          ? 74
-          : chartPages.length === 2
-            ? 68
-            : chartPages.length === 4
-              ? 62
-              : contentWidth;
-        const chartWidth = Math.min(maxChartWidth, (contentWidth - gap * (chartCols - 1)) / chartCols);
-        const chartHeight = chartWidth / 1.38;
-        const rowHeight = chartHeight + lh(SIZE.chartCaption) + 2;
-
-        for (let rowStart = 0; rowStart < chartPages.length; rowStart += chartCols) {
-          ensureSpace(rowHeight);
-          const rowItems = chartPages.slice(rowStart, rowStart + chartCols);
-          rowItems.forEach((page, colIndex) => {
-            const x = left + colIndex * (chartWidth + gap);
-            setFont(SIZE.chartCaption, 'bold');
-            pdf.text(chartTitle(page.label), x + chartWidth / 2, y + SIZE.chartCaption * PT_TO_MM, { align: 'center' });
-            try {
-              pdf.addImage(page.miniDataUrl || page.dataUrl, 'PNG', x, y + lh(SIZE.chartCaption), chartWidth, chartHeight, undefined, 'FAST');
-            } catch (error) {
-              console.warn('Unable to place growth chart in PDF: ' + error.message);
-            }
-          });
-          y += rowHeight + (rowStart + chartCols < chartPages.length ? 2 : 3);
+          y += 2.5 * scale;
         }
-      }
 
-      // ---- footer -------------------------------------------------------------
-      y += 4;
-      const signatureWidth = 34;
-      const signatureHeight = 12;
-      const countParagraphLines = (text, size, style, width) => {
-        const clean = String(text || '').replace(/<br\s*\/?>/gi, '\n').trim();
-        if (!clean) {
-          return 0;
+        // ---- instructions ------------------------------------------------------
+        const instructions = sections.Instruction || [];
+        if (instructions.length) {
+          drawLabelledRow('Instruction', formatInstructionText(instructions));
+          y += 2 * scale;
         }
-        setFont(size, style);
-        return pdf.splitTextToSize(clean, width).length;
+
+        // ---- growth charts (~15% larger than the original 4-column width) ------
+        const chartPages = (chartRecord?.chartPages || [])
+          .slice(0, 4)
+          .filter((page) => page && (page.miniDataUrl || page.dataUrl));
+        if (chartPages.length) {
+          const gap = 3 * scale;
+          const baseFourColWidth = (contentWidth - gap * 3) / 4;
+          const targetChartWidth = baseFourColWidth * 1.15 * scale;
+          const chartCols = chartPages.length === 4 ? 2 : chartPages.length;
+          const chartWidth = Math.min(targetChartWidth, (contentWidth - gap * (chartCols - 1)) / chartCols);
+          const chartHeight = chartWidth / 1.38;
+          const rowHeight = chartHeight + lh(SIZE.chartCaption) + 2 * scale;
+
+          for (let rowStart = 0; rowStart < chartPages.length; rowStart += chartCols) {
+            checkSpace(rowHeight);
+            const rowItems = chartPages.slice(rowStart, rowStart + chartCols);
+            const rowWidth = rowItems.length * chartWidth + (rowItems.length - 1) * gap;
+            const rowLeft = left + Math.max(0, (contentWidth - rowWidth) / 2);
+            rowItems.forEach((page, colIndex) => {
+              const x = rowLeft + colIndex * (chartWidth + gap);
+              setFont(SIZE.chartCaption, 'bold');
+              pdf.text(chartTitle(page.label), x + chartWidth / 2, y + SIZE.chartCaption * PT_TO_MM, { align: 'center' });
+              try {
+                pdf.addImage(page.miniDataUrl || page.dataUrl, 'PNG', x, y + lh(SIZE.chartCaption), chartWidth, chartHeight, undefined, 'FAST');
+              } catch (error) {
+                console.warn('Unable to place growth chart in PDF: ' + error.message);
+              }
+            });
+            y += rowHeight + (rowStart + chartCols < chartPages.length ? 2 * scale : 2.5 * scale);
+          }
+        }
+
+        // ---- footer (fixed at bottom of the page) ----------------------------
+        y += 3 * scale;
+        const signatureWidth = 34 * scale;
+        const signatureHeight = 12 * scale;
+        const countParagraphLines = (text, size, style, width) => {
+          const clean = String(text || '').replace(/<br\s*\/?>/gi, '\n').trim();
+          if (!clean) {
+            return 0;
+          }
+          setFont(size, style);
+          return pdf.splitTextToSize(clean, width).length;
+        };
+        const sigBlockHeight = branding.signatureDataUrl ? signatureHeight + 1 * scale : 6 * scale + 1.5;
+        const leftTextHeight = (
+          countParagraphLines(branding.doctorName, SIZE.footer, 'bold', contentWidth * 0.46)
+          + countParagraphLines(branding.doctorDetails, SIZE.footer, 'normal', contentWidth * 0.46)
+        ) * lh(SIZE.footer);
+        const rightTextHeight = countParagraphLines(branding.footerText, SIZE.footerAddress, 'normal', contentWidth * 0.52) * lh(SIZE.footerAddress)
+          + Math.max(0, (SIZE.footer - SIZE.footerAddress) * PT_TO_MM);
+        const footerHeight = sigBlockHeight + Math.max(leftTextHeight, rightTextHeight) + 0.5;
+
+        checkSpace(footerHeight);
+        y = Math.max(y, pageBottom - footerHeight);
+
+        if (branding.signatureDataUrl) {
+          try {
+            pdf.addImage(branding.signatureDataUrl, 'PNG', left, y, signatureWidth, signatureHeight, undefined, 'FAST');
+          } catch (error) {
+            console.warn('Unable to place signature in PDF: ' + error.message);
+          }
+          y += signatureHeight + 1 * scale;
+        } else {
+          y += 6 * scale;
+          pdf.setDrawColor(17);
+          pdf.setLineWidth(0.3);
+          pdf.line(left, y, left + signatureWidth + 6 * scale, y);
+          y += 1.5;
+        }
+
+        const footerTextTop = y;
+        drawParagraph(branding.doctorName, left, SIZE.footer, 'bold', contentWidth * 0.46);
+        drawParagraph(branding.doctorDetails, left, SIZE.footer, 'normal', contentWidth * 0.46);
+
+        const footerLeftBottom = y;
+        y = footerTextTop + (SIZE.footer - SIZE.footerAddress) * PT_TO_MM;
+        drawParagraph(branding.footerText, left + contentWidth, SIZE.footerAddress, 'normal', contentWidth * 0.52, 'right');
+        y = Math.max(footerLeftBottom, y);
+
+        return { pdf, overflowed };
       };
-      const sigBlockHeight = branding.signatureDataUrl ? signatureHeight + 1 : 6 + 1.5;
-      const leftTextHeight = (
-        countParagraphLines(branding.doctorName, SIZE.footer, 'bold', contentWidth * 0.5)
-        + countParagraphLines(branding.doctorDetails, SIZE.footer, 'normal', contentWidth * 0.5)
-      ) * lh(SIZE.footer);
-      const rightTextHeight = countParagraphLines(branding.footerText, SIZE.footerAddress, 'normal', contentWidth * 0.45) * lh(SIZE.footerAddress)
-        + Math.max(0, (SIZE.footer - SIZE.footerAddress) * PT_TO_MM);
-      const footerHeight = sigBlockHeight + Math.max(leftTextHeight, rightTextHeight) + 0.5;
 
-      ensureSpace(footerHeight);
-      y = Math.max(y, pageBottom - footerHeight);
-
-      if (branding.signatureDataUrl) {
-        try {
-          pdf.addImage(branding.signatureDataUrl, 'PNG', left, y, signatureWidth, signatureHeight, undefined, 'FAST');
-        } catch (error) {
-          console.warn('Unable to place signature in PDF: ' + error.message);
+      const scales = [1, 0.94, 0.88, 0.82, 0.76, 0.70, 0.64];
+      let result = null;
+      for (const scale of scales) {
+        result = renderPass(scale);
+        if (!result.overflowed) {
+          return result.pdf;
         }
-        y += signatureHeight + 1;
-      } else {
-        y += 6;
-        pdf.setDrawColor(17);
-        pdf.setLineWidth(0.3);
-        pdf.line(left, y, left + signatureWidth + 6, y);
-        y += 1.5;
       }
-
-      // Both footer columns start here - level with the doctor's name. The
-      // address used to start above the signature, so it printed
-      // a line and a half higher than the block it sits beside.
-      const footerTextTop = y;
-      drawParagraph(branding.doctorName, left, SIZE.footer, 'bold', contentWidth * 0.5);
-      drawParagraph(branding.doctorDetails, left, SIZE.footer, 'normal', contentWidth * 0.5);
-
-      const footerLeftBottom = y;
-      y = footerTextTop + (SIZE.footer - SIZE.footerAddress) * PT_TO_MM;
-      drawParagraph(branding.footerText, left + contentWidth, SIZE.footerAddress, 'normal', contentWidth * 0.45, 'right');
-      y = Math.max(footerLeftBottom, y);
-
-      return pdf;
+      return result.pdf;
     }
 
     function buildPdfFromCanvas(canvas) {
@@ -3899,6 +3930,7 @@
         head: chartRecord?.head || '',
         spo2: chartRecord?.spo2 || '',
         pulse: chartRecord?.pulse || '',
+        respiratoryRate: chartRecord?.respiratoryRate || '',
         systolic: chartRecord?.systolic || '',
         diastolic: chartRecord?.diastolic || '',
         temp: chartRecord?.temp || '',
