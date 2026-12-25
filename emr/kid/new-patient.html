@@ -771,6 +771,7 @@
               <div class="age-group">
                 <input id="age-years" name="ageYears" type="text" inputmode="numeric" placeholder="Yrs">
                 <input id="age-months" name="ageMonths" type="text" inputmode="numeric" placeholder="Mnths">
+                <input id="age-days" name="ageDays" type="text" inputmode="numeric" placeholder="Days" aria-label="Age in days">
               </div>
             </div>
 
@@ -856,6 +857,7 @@
     const dobYearInput = document.getElementById('dob-year');
     const ageYearsInput = document.getElementById('age-years');
     const ageMonthsInput = document.getElementById('age-months');
+    const ageDaysInput = document.getElementById('age-days');
     const guardianRelationshipSelect = document.getElementById('guardian-relationship');
     const consentCheckbox = document.getElementById('consent-checkbox');
     const searchParams = new URLSearchParams(window.location.search);
@@ -976,38 +978,33 @@
     }
 
     function getAgePartsFromDob(dobIso, referenceDate = new Date()) {
-      const dob = new Date(dobIso);
-      if (Number.isNaN(dob.getTime())) {
-        return null;
-      }
-
-      let years = referenceDate.getFullYear() - dob.getFullYear();
-      let months = referenceDate.getMonth() - dob.getMonth();
-      if (referenceDate.getDate() < dob.getDate()) {
-        months -= 1;
-      }
-      if (months < 0) {
-        years -= 1;
-        months += 12;
-      }
-      if (years < 0) {
-        return null;
-      }
-
-      return { years, months };
+      const [year, month, day] = String(dobIso).split('-').map(Number);
+      const dob = new Date(year, month - 1, day);
+      const today = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
+      if (!year || !month || !day || dob > today) return null;
+      let months = (today.getFullYear() - year) * 12 + today.getMonth() - (month - 1);
+      const anchorFor = count => {
+        const first = new Date(year, month - 1 + count, 1);
+        return new Date(first.getFullYear(), first.getMonth(), Math.min(day, new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()));
+      };
+      if (anchorFor(months) > today) months--;
+      const anchor = anchorFor(months);
+      const days = Math.round((Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) -
+        Date.UTC(anchor.getFullYear(), anchor.getMonth(), anchor.getDate())) / 86400000);
+      return { years: Math.floor(months / 12), months: months % 12, days };
     }
 
-    function getDobFromAgeParts(yearsValue, monthsValue, referenceDate = new Date()) {
+    function getDobFromAgeParts(yearsValue, monthsValue, daysValue, referenceDate = new Date()) {
       const years = Number.isFinite(yearsValue) ? yearsValue : 0;
       const months = Number.isFinite(monthsValue) ? monthsValue : 0;
-      const totalMonths = (years * 12) + months;
-      const referenceTime = referenceDate instanceof Date ? referenceDate.getTime() : new Date(referenceDate).getTime();
-      if (!Number.isFinite(totalMonths) || Number.isNaN(referenceTime)) {
-        return '';
-      }
-
-      const dobTime = referenceTime - (totalMonths * (365.25 / 12) * 24 * 60 * 60 * 1000);
-      return formatDateInputValue(new Date(dobTime));
+      const days = Number.isFinite(daysValue) ? daysValue : 0;
+      if (years > 120 || months > 11 || days > 30) return '';
+      const date = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), 1);
+      date.setMonth(date.getMonth() - years * 12 - months);
+      const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+      date.setDate(Math.min(referenceDate.getDate(), lastDay));
+      date.setDate(date.getDate() - days);
+      return formatDateInputValue(date);
     }
 
     async function savePatientToCloudRecords() {
@@ -1015,10 +1012,12 @@
       if (!normalizedDob) {
         const ageYears = parseAgePart(ageYearsInput.value);
         const ageMonths = parseAgePart(ageMonthsInput.value);
-        if (Number.isFinite(ageYears) || Number.isFinite(ageMonths)) {
+        const ageDays = parseAgePart(ageDaysInput.value);
+        if (Number.isFinite(ageYears) || Number.isFinite(ageMonths) || Number.isFinite(ageDays)) {
           normalizedDob = getDobFromAgeParts(
             Number.isFinite(ageYears) ? ageYears : 0,
             Number.isFinite(ageMonths) ? ageMonths : 0,
+            Number.isFinite(ageDays) ? ageDays : 0,
             new Date()
           );
         }
@@ -1029,6 +1028,7 @@
         parentName: newPatientForm.elements.parentName.value.trim(),
         gender: newPatientForm.elements.gender.value,
         dob: normalizedDob,
+        dobEstimated: !parseDobInput(dobDayInput.value, dobMonthInput.value, dobYearInput.value) && Boolean(normalizedDob),
         phone: normalizedPhone,
         mobileNumber: normalizedPhone,
         email: newPatientForm.elements.email.value.trim(),
@@ -1105,6 +1105,13 @@
         dobYearInput.setCustomValidity('');
       }
 
+      if (!normalizedDob && [ageYearsInput, ageMonthsInput, ageDaysInput].some(input => input.value.trim())) {
+        const values = [ageYearsInput, ageMonthsInput, ageDaysInput].map(input => parseAgePart(input.value));
+        if (!getDobFromAgeParts(values[0], values[1], values[2])) {
+          setSaveStatus("Enter a valid age with months 0?11 and days 0?30.", "error");
+          return;
+        }
+      }
       if (!newPatientForm.reportValidity()) {
         return;
       }
@@ -1134,6 +1141,11 @@
       }
     });
 
+    [ageYearsInput, ageMonthsInput, ageDaysInput].forEach(input => {
+      input.addEventListener('input', () => {
+        [dobDayInput, dobMonthInput, dobYearInput].forEach(part => { part.value = ''; part.setCustomValidity(''); });
+      });
+    });
     const dobInputSequence = [dobDayInput, dobMonthInput, dobYearInput];
 
     dobInputSequence.forEach((input, index) => {
@@ -1144,6 +1156,7 @@
         const ageParts = dobIso ? getAgePartsFromDob(dobIso) : null;
         ageYearsInput.value = ageParts ? String(ageParts.years) : '';
         ageMonthsInput.value = ageParts ? String(ageParts.months) : '';
+        ageDaysInput.value = ageParts ? String(ageParts.days) : '';
 
         const nextInput = dobInputSequence[index + 1];
         if (nextInput && input.value.length >= input.maxLength) {

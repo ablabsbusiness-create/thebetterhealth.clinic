@@ -1121,7 +1121,7 @@
                   <label class="metric-title" for="weight">Weight (kg) <span class="required">*</span></label>
                 </div>
                 <div class="metric-input-wrap">
-                  <input id="weight" name="weight" type="number" min="0" step="0.1" placeholder="e.g. 12.4">
+                  <input id="weight" name="weight" type="number" min="0" step="0.01" placeholder="e.g. 12.4">
                   <span class="metric-helper">Enter the most recent measured weight in kilograms.</span>
                 </div>
               </div>
@@ -2108,7 +2108,7 @@
             return null;
           }
 
-          const formattedValue = metricKey === 'bmi' ? value.toFixed(1) : value.toFixed(1);
+          const formattedValue = value.toFixed(metricKey === 'weight' ? 2 : 1);
           const unit = metricKey === 'height' || metricKey === 'head' ? 'cm' : metricKey === 'bmi' ? '' : 'kg';
           return {
             color: region.color,

@@ -352,6 +352,7 @@
             <div class="age-row">
               <input id="age-years" name="ageYears" type="number" min="0" step="1" inputmode="numeric" placeholder="yrs">
               <input id="age-months" name="ageMonths" type="number" min="0" max="11" step="1" inputmode="numeric" placeholder="mnths">
+              <input id="age-days" name="ageDays" type="number" min="0" max="30" step="1" inputmode="numeric" placeholder="days" aria-label="Age in days">
             </div>
           </div>
 
@@ -408,6 +409,8 @@
     const backLink = document.getElementById('back-link');
     const ageYearsInput = document.getElementById('age-years');
     const ageMonthsInput = document.getElementById('age-months');
+    const ageDaysInput = document.getElementById('age-days');
+    let dobEstimated = false;
 
     function setStatus(message, tone = '') {
       saveStatus.textContent = message;
@@ -524,6 +527,25 @@
       return `${yearsText} yrs`;
     }
 
+    function getCalendarAge(dobValue, referenceDate = new Date()) {
+      const [year, month, day] = String(dobValue || '').split('-').map(Number);
+      const today = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
+      const birth = new Date(year, month - 1, day);
+      if (!year || !month || !day || birth > today || birth.getMonth() !== month - 1 || birth.getDate() !== day) return null;
+      let months = (today.getFullYear() - year) * 12 + today.getMonth() - month + 1;
+      const anchorFor = n => {
+        const first = new Date(year, month - 1 + n, 1);
+        return new Date(first.getFullYear(), first.getMonth(), Math.min(day, new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()));
+      };
+      if (anchorFor(months) > today) months--;
+      const anchor = anchorFor(months);
+      const days = Math.round((Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) -
+        Date.UTC(anchor.getFullYear(), anchor.getMonth(), anchor.getDate())) / 86400000);
+      const years = Math.floor(months / 12);
+      return { years, months: months % 12, days,
+        label: [years ? years + ' yrs' : '', (months % 12) + ' mnths', days + ' days'].filter(Boolean).join(' ') };
+    }
+
     function getAgeSnapshotAtDate(record = {}, referenceDate = new Date()) {
       const dobMonths = getAgeMonthsFromDob(record.dob, referenceDate);
       if (Number.isFinite(dobMonths)) {
@@ -531,14 +553,18 @@
         const displayAgeValue = displayAgeUnit === 'months'
           ? Math.min(11, Math.max(1, Math.round(dobMonths)))
           : (Math.round((dobMonths / 12) * 10) / 10);
+        const calendar = getCalendarAge(record.dob, referenceDate);
         return {
           source: 'dob',
+          ageYearsInput: calendar?.years ?? '',
+          ageMonthsInput: calendar?.months ?? '',
+          ageDaysInput: calendar?.days ?? '',
           ageMonths: dobMonths,
           ageYears: dobMonths / 12,
           ageValue: displayAgeValue,
           ageUnit: displayAgeUnit,
           ageRecordedAt: '',
-          label: formatAgeSummaryLabelFromMonths(dobMonths)
+          label: calendar?.label || formatAgeSummaryLabelFromMonths(dobMonths)
         };
       }
 
@@ -585,6 +611,7 @@
       if (ageMonthsInput) {
         ageMonthsInput.value = Number.isFinite(ageSnapshot.ageMonthsInput) ? String(ageSnapshot.ageMonthsInput) : '';
       }
+      ageDaysInput.value = Number.isFinite(ageSnapshot.ageDaysInput) ? String(ageSnapshot.ageDaysInput) : '';
       if (!record.dob && ageSnapshot.label) {
         form.elements.dob.value = getDobFromAgeSnapshot(ageSnapshot, new Date());
       }
@@ -603,20 +630,26 @@
     function syncDobFromAgeForm() {
       const ageYears = parseAgePart(ageYearsInput?.value);
       const ageMonths = parseAgePart(ageMonthsInput?.value);
-      if (!Number.isFinite(ageYears) && !Number.isFinite(ageMonths)) {
+      const ageDays = parseAgePart(ageDaysInput?.value);
+      if (!Number.isFinite(ageYears) && !Number.isFinite(ageMonths) && !Number.isFinite(ageDays)) {
         return;
       }
-      const ageSnapshot = {
-        ageMonths: ((Number.isFinite(ageYears) ? ageYears : 0) * 12) + (Number.isFinite(ageMonths) ? ageMonths : 0)
-      };
-      const nextDob = getDobFromAgeSnapshot(ageSnapshot, new Date());
+      if (ageMonths > 11 || ageDays > 30) return;
+      const now = new Date();
+      const date = new Date(now.getFullYear(), now.getMonth(), 1);
+      date.setMonth(date.getMonth() - (Number.isFinite(ageYears) ? ageYears : 0) * 12 - (Number.isFinite(ageMonths) ? ageMonths : 0));
+      date.setDate(Math.min(now.getDate(), new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()));
+      date.setDate(date.getDate() - (Number.isFinite(ageDays) ? ageDays : 0));
+      const nextDob = formatDateInputValue(date);
+      dobEstimated = true;
       if (nextDob) {
         form.elements.dob.value = nextDob;
       }
     }
 
     function fillForm(record = {}) {
-      form.elements.childName.value = record.childName || '';
+      dobEstimated = record.dobEstimated === true;
+      form.elements.childName.value = record.childName || record.patientName || '';
       form.elements.parentName.value = record.parentName || '';
       form.elements.phone.value = record.phone || record.mobileNumber || '';
       form.elements.dob.value = record.dob || '';
@@ -674,6 +707,8 @@
       const nextRecord = {
         patientId,
         childName: form.elements.childName.value.trim(),
+        patientName: form.elements.childName.value.trim(),
+        dobEstimated,
         parentName: form.elements.parentName.value.trim(),
         phone: normalizePhone(form.elements.phone.value),
         mobileNumber: normalizePhone(form.elements.phone.value),
@@ -775,6 +810,9 @@
     ageYearsInput.addEventListener('change', syncDobFromAgeForm);
     ageMonthsInput.addEventListener('input', syncDobFromAgeForm);
     ageMonthsInput.addEventListener('change', syncDobFromAgeForm);
+    ageDaysInput.addEventListener('input', syncDobFromAgeForm);
+    ageDaysInput.addEventListener('change', syncDobFromAgeForm);
+    form.elements.dob.addEventListener('input', () => { dobEstimated = false; });
 
     loadPatient();
   </script>

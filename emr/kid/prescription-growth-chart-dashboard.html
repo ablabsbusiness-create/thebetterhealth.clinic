@@ -2361,7 +2361,7 @@
                           </div>
                         </th>
                         <td>
-                          <input id="weight" name="weight" type="number" min="0" step="0.1" placeholder="e.g. 12.4">
+                          <input id="weight" name="weight" type="number" min="0" step="0.01" placeholder="e.g. 12.4">
                         </td>
                       </tr>
                       <tr data-metric-history-row="height">
@@ -3195,6 +3195,25 @@
       return Number.isFinite(numeric) && numeric >= 0 ? numeric : NaN;
     }
 
+    function formatCalendarAge(dobValue, referenceDate = new Date()) {
+      const [year, month, day] = String(dobValue || '').split('-').map(Number);
+      const ref = referenceDate instanceof Date ? referenceDate : new Date(referenceDate);
+      const birth = new Date(year, month - 1, day);
+      const today = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate());
+      if (!year || !month || !day || !Number.isFinite(today.getTime()) || birth > today) return '';
+      let count = (today.getFullYear() - year) * 12 + today.getMonth() - month + 1;
+      const anchorFor = n => {
+        const first = new Date(year, month - 1 + n, 1);
+        return new Date(first.getFullYear(), first.getMonth(), Math.min(day, new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()));
+      };
+      if (anchorFor(count) > today) count--;
+      const anchor = anchorFor(count);
+      const days = Math.round((Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) -
+        Date.UTC(anchor.getFullYear(), anchor.getMonth(), anchor.getDate())) / 86400000);
+      const years = Math.floor(count / 12);
+      return [years ? years + ' yrs' : '', (count % 12) + ' mnths', days + ' days'].filter(Boolean).join(' ');
+    }
+
     function formatAgeSummaryLabelFromMonths(months) {
       if (!Number.isFinite(months) || months < 0) {
         return '';
@@ -3223,7 +3242,7 @@
             : Math.round((ageMonthsFromDob / 12) * 10) / 10,
           ageUnit: ageMonthsFromDob < 12 ? 'months' : 'years',
           ageRecordedAt: '',
-          label: formatAgeSummaryLabelFromMonths(ageMonthsFromDob)
+          label: formatCalendarAge(dobValue, referenceDate) || formatAgeSummaryLabelFromMonths(ageMonthsFromDob)
         };
       }
 
@@ -4724,6 +4743,7 @@
       const measuredAt = getSelectedMeasurementDate();
       const ageSnapshot = getAgeSnapshotAtDate(measuredAt, currentPatientRecord || {});
       const measurementEntry = {
+        episodeId: buildConsultationEpisodeId(patientId, measuredAt),
         measuredAt: measuredAt.toISOString(),
         measuredAtDisplay: measuredAt.toLocaleString('en-IN'),
         createdAtIso: now.toISOString(),
@@ -4754,9 +4774,11 @@
       }
 
       const patientRef = doc(db, FIREBASE_COLLECTIONS.patients, patientId);
+      const snapshot = await getDoc(patientRef);
+      const priorHistory = Array.isArray(snapshot.data()?.measurementHistory) ? snapshot.data().measurementHistory : [];
       const patientPatch = {
         lastMeasurementRecord: measurementEntry,
-        measurementHistory: arrayUnion(measurementEntry),
+        measurementHistory: [measurementEntry, ...priorHistory.filter(entry => entry?.episodeId !== measurementEntry.episodeId)],
         updatedAt: serverTimestamp()
       };
       if (batch) {
@@ -5118,8 +5140,15 @@
       combinedEntries.forEach((entry) => {
         const timestamp = getHistoryTimestamp(entry) || Date.now();
         const dayKey = new Date(timestamp).toISOString().slice(0, 10);
-        if (!dedupedByDay.has(dayKey)) {
-          dedupedByDay.set(dayKey, entry);
+        const existing = dedupedByDay.get(dayKey);
+        if (!existing) {
+          dedupedByDay.set(dayKey, { ...entry });
+        } else {
+          // A partially entered visit must not hide another metric recorded that day.
+          for (const [key, value] of Object.entries(entry)) {
+            if ((existing[key] == null || String(existing[key]).trim() === '') &&
+                value != null && String(value).trim() !== '') existing[key] = value;
+          }
         }
       });
 
@@ -5724,7 +5753,7 @@
     }
 
     async function maybeAutoPreviewChart() {
-      if (autoChartPreviewInFlight || generateBtn.textContent.trim() === 'Continue' || !canAutoPreviewChart()) {
+      if (autoChartPreviewInFlight || !canAutoPreviewChart()) {
         return;
       }
 
@@ -5736,13 +5765,18 @@
         setChartPreviewMessage(`Unable to preview chart: ${error.message}`, 'warning');
       } finally {
         autoChartPreviewInFlight = false;
+
       }
     }
 
+    let chartRefreshTimer = 0;
     Object.values(metricInputs).forEach((input) => {
       input.addEventListener('input', () => {
         updatePreview();
         saveVitalsDraft();
+        if (generateBtn.textContent.trim() === 'Continue') generateBtn.textContent = 'Generate Chart';
+        window.clearTimeout(chartRefreshTimer);
+        chartRefreshTimer = window.setTimeout(refreshGeneratedChartsIfPresent, 350);
       });
       input.addEventListener('change', () => {
         updatePreview();
@@ -5789,9 +5823,7 @@
       input.addEventListener('change', syncMetricCount);
       input.addEventListener('blur', syncMetricCount);
       input.addEventListener('input', () => {
-        if (!String(input.value).trim()) {
-          return;
-        }
+        if (!String(input.value).trim()) return;
         syncMetricCount();
       });
     });
@@ -6047,29 +6079,27 @@
 
         statusNote.textContent = 'Charts are ready. Continue to prescription.';
         statusNote.classList.add('visible');
+        generateBtn.disabled = true;
+        generateBtn.textContent = 'Saving consultation...';
+
+        // Finish the write before allowing navigation to the prescription.
+        if (db) {
+          const saveBatch = writeBatch(db);
+          try {
+            const measurements = await saveMeasurementsToPatientRecord(saveBatch);
+            const history = await saveHistoryRecord(saveBatch);
+            if (!measurements.ok || !history.ok) throw new Error('Unable to save consultation.');
+            await saveBatch.commit();
+          } catch (error) {
+            generateBtn.disabled = false;
+            generateBtn.textContent = 'Generate Chart';
+            statusNote.textContent = 'Consultation could not be saved. Please retry: ' + error.message;
+            statusNote.classList.add('visible');
+            return;
+          }
+        }
         generateBtn.disabled = false;
         generateBtn.textContent = 'Continue';
-
-        // Cloud persistence (patient record + history) runs in the background so the
-        // doctor can hit Continue as soon as the chart/local record is ready, instead
-        // of waiting on the Firestore round-trip.
-        (async () => {
-          const saveBatch = db ? writeBatch(db) : null;
-
-          await saveMeasurementsToPatientRecord(saveBatch).catch((error) => {
-            console.warn(`Unable to save measurements in background: ${error.message}`);
-          });
-
-          await saveHistoryRecord(saveBatch).catch((error) => {
-            console.warn(`Unable to save history record in background: ${error.message}`);
-          });
-
-          if (saveBatch) {
-            await saveBatch.commit().catch((error) => {
-              console.warn(`Unable to commit patient/history batch in background: ${error.message}`);
-            });
-          }
-        })();
       }
 
       refreshChartBtn?.addEventListener('click', async () => {

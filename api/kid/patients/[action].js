@@ -107,6 +107,7 @@ function patientPayloadFromBody(body) {
     parentName: clean(patient.parentName),
     gender,
     dob,
+    dobEstimated: patient.dobEstimated === true,
     phone,
     mobileNumber: phone,
     email: clean(patient.email),

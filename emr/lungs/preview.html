@@ -910,7 +910,6 @@
     @media print {
       @page {
         size: A4 portrait;
-        margin: 0;
       }
 
       :root {
@@ -919,12 +918,12 @@
 
       html,
       body {
-        width: 210mm;
-        height: 297mm;
+        width: auto;
+        height: auto;
         margin: 0 !important;
         padding: 0 !important;
         background: #fff;
-        overflow: hidden;
+        overflow: visible;
       }
 
       .site-header,
@@ -941,7 +940,7 @@
       }
 
       body:not(.print-with-header) .rx-sheet {
-        padding-top: calc(12mm + var(--print-header-gap));
+        padding-top: var(--print-header-gap);
       }
 
       .page-shell,
@@ -957,17 +956,16 @@
 
       .rx-sheet {
         box-sizing: border-box;
-        width: 210mm;
-        height: 297mm;
+        width: auto;
+        height: auto;
         min-height: 0;
-        max-height: 297mm;
-        padding: 8mm;
+        max-height: none;
+        padding: 0;
         border: 0;
         box-shadow: none;
-        font-size: 10px;
-        overflow: hidden;
-        page-break-after: avoid;
-        page-break-inside: avoid;
+        font-size: var(--rx-font-size);
+        overflow: visible;
+        display: block;
       }
     }
 
@@ -1195,7 +1193,7 @@
         prescriptionFontFamily: ['Arial', 'Outfit', 'Times New Roman'].includes(settings.prescriptionFontFamily)
           ? settings.prescriptionFontFamily
           : DEFAULT_BRANDING.prescriptionFontFamily,
-        prescriptionFontSize: [12, 14, 16].includes(fontSize) ? fontSize : DEFAULT_BRANDING.prescriptionFontSize,
+        prescriptionFontSize: [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 25].includes(fontSize) ? fontSize : DEFAULT_BRANDING.prescriptionFontSize,
         prescriptionFooterAlignment: settings.prescriptionFooterAlignment === 'right' ? 'right' : 'left',
         prescriptionMarginsCm: {
           top: normalizePrescriptionMargin(savedMargins.top, defaultMargins.top),
@@ -1218,8 +1216,14 @@
 
     function applyPrescriptionLayoutStyles(settings = getPrescriptionBranding()) {
       const layout = normalizePrescriptionLayout(settings);
+      let pageRule = document.getElementById('rx-print-page-rule');
+      if (!pageRule) {
+        pageRule = document.createElement('style'); pageRule.id = 'rx-print-page-rule'; document.head.appendChild(pageRule);
+      }
+      const m = layout.prescriptionMarginsCm;
+      pageRule.textContent = '@page { size: A4 portrait; margin: ' + m.top + 'cm ' + m.right + 'cm ' + m.bottom + 'cm ' + m.left + 'cm; }';
       rxSheet.style.setProperty('--rx-font-family', getPrescriptionFontStack(layout.prescriptionFontFamily));
-      rxSheet.style.setProperty('--rx-font-size', `${layout.prescriptionFontSize}px`);
+      rxSheet.style.setProperty('--rx-font-size', `${layout.prescriptionFontSize}pt`);
       rxSheet.style.setProperty('--rx-margin-top', `${layout.prescriptionMarginsCm.top}cm`);
       rxSheet.style.setProperty('--rx-margin-bottom', `${layout.prescriptionMarginsCm.bottom}cm`);
       rxSheet.style.setProperty('--rx-margin-left', `${layout.prescriptionMarginsCm.left}cm`);
@@ -1755,6 +1759,26 @@
       return `${count} ${unit}${count === 1 ? '' : 's'}`;
     }
 
+    function formatPrescriptionAge(record) {
+      const match = String(record?.dob || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (!match) return formatCompactAge(record?.age || '-');
+      const birth = new Date(+match[1], +match[2] - 1, +match[3]);
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      if (birth > today || birth.getFullYear() !== +match[1] || birth.getMonth() !== +match[2] - 1 || birth.getDate() !== +match[3]) return formatCompactAge(record?.age || '-');
+      let months = (today.getFullYear() - birth.getFullYear()) * 12 + today.getMonth() - birth.getMonth();
+      const anniversary = (count) => {
+        const first = new Date(birth.getFullYear(), birth.getMonth() + count, 1);
+        return new Date(first.getFullYear(), first.getMonth(), Math.min(birth.getDate(), new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()));
+      };
+      if (anniversary(months) > today) months--;
+      const anchor = anniversary(months);
+      const days = Math.round((Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) - Date.UTC(anchor.getFullYear(), anchor.getMonth(), anchor.getDate())) / 86400000);
+      const years = Math.floor(months / 12);
+      return [years ? years + ' yr' + (years === 1 ? '' : 's') : '',
+        (months % 12) + ' mnth' + (months % 12 === 1 ? '' : 's'),
+        days + ' day' + (days === 1 ? '' : 's')].filter(Boolean).join(' ');
+    }
+
     function formatCompactAge(value) {
       const rawValue = String(value || '').trim();
       if (!rawValue || rawValue === '-') {
@@ -1886,7 +1910,7 @@
         <section class="patient-band">
           <div>
             <div><strong>Name:</strong> ${escapeHtml(chartRecord?.patientName || chartRecord?.childName || '-')}</div>
-            <div><strong>Age/Sex:</strong> ${escapeHtml(formatCompactAge(chartRecord?.age || '-'))} / ${escapeHtml(chartRecord?.gender || '-')}</div>
+            <div><strong>Age/Sex:</strong> ${escapeHtml(formatPrescriptionAge(chartRecord))} / ${escapeHtml(chartRecord?.gender || '-')}</div>
             <div><strong>Office ID:</strong> ${escapeHtml(patientId)}</div>
           </div>
           <div>
@@ -1909,9 +1933,9 @@
         ${renderMedicineTable(medicineRows)}
 
         <section class="instructions-block">
-          <strong>Instruction:</strong>
+          <strong>Instructions:</strong>
           ${instructions.length
-            ? `<p>${escapeHtml(formatInstructionText(instructions))}</p>`
+            ? `<ul>${formatInstructionLines(instructions).map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`
             : '<p class="empty-note">No instructions selected.</p>'}
         </section>
 
@@ -1959,7 +1983,9 @@
     }
 
     async function renderPrescriptionSheetCanvas() {
+      const oldStyle = rxSheet.getAttribute('style');
       document.body.classList.add('rendering-prescription-download');
+      Object.assign(rxSheet.style, { width: '794px', minWidth: '794px', maxWidth: '794px', margin: '0', border: '0', boxShadow: 'none' });
 
       try {
         await waitForPrescriptionSheetAssets();
@@ -1977,6 +2003,8 @@
           windowHeight: captureHeight
         });
       } finally {
+        if (oldStyle === null) rxSheet.removeAttribute('style');
+        else rxSheet.setAttribute('style', oldStyle);
         document.body.classList.remove('rendering-prescription-download');
       }
     }
@@ -1998,15 +2026,19 @@
       const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
       const pageWidth = pdf.internal.pageSize.getWidth();
       const pageHeight = pdf.internal.pageSize.getHeight();
-      const widthScale = pageWidth / canvas.width;
-      const heightScale = pageHeight / canvas.height;
-      const mmPerPx = Math.min(widthScale, heightScale);
-      const imageWidthMm = canvas.width * mmPerPx;
-      const imageHeightMm = canvas.height * mmPerPx;
-      const x = (pageWidth - imageWidthMm) / 2;
-      const y = 0;
-
-      pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', x, y, imageWidthMm, imageHeightMm, undefined, 'FAST');
+      // The capture is an A4 sheet at 794 CSS pixels wide. Preserve its
+      // physical scale and paginate long prescriptions instead of shrinking them.
+      const mmPerPx = pageWidth / canvas.width;
+      const pagePixels = Math.floor(pageHeight / mmPerPx);
+      for (let offset = 0; offset < canvas.height; offset += pagePixels) {
+        if (offset) pdf.addPage();
+        const height = Math.min(pagePixels, canvas.height - offset);
+        const slice = document.createElement('canvas');
+        slice.width = canvas.width;
+        slice.height = height;
+        slice.getContext('2d').drawImage(canvas, 0, offset, canvas.width, height, 0, 0, canvas.width, height);
+        pdf.addImage(slice.toDataURL('image/png'), 'PNG', 0, 0, pageWidth, height * mmPerPx, undefined, 'FAST');
+      }
 
       return pdf;
     }
@@ -2096,6 +2128,12 @@
         }
       }
 
+      if (!downloadURL) {
+        return { ok: false, reason: warning || 'Unable to upload the prescription PDF.' };
+      }
+      const patientSnapshot = await getDoc(doc(db, FIREBASE_COLLECTIONS.patients, patientId));
+      const priorHistory = Array.isArray(patientSnapshot.data()?.prescriptionHistory) ? patientSnapshot.data().prescriptionHistory : [];
+      const existing = priorHistory.find(item => (item.id || item.prescriptionSaveId) === saveId);
       const historyRecord = {
         prescriptionSaveId: saveId,
         patientId,
@@ -2122,9 +2160,9 @@
         downloadURL,
         source: 'prescription-pdf',
         type: 'prescription',
-        createdAt: serverTimestamp(),
-        createdAtIso: new Date().toISOString(),
-        createdAtDisplay: new Date().toLocaleString('en-IN')
+        createdAt: existing?.createdAt || serverTimestamp(),
+        createdAtIso: existing?.createdAtIso || new Date().toISOString(),
+        createdAtDisplay: existing?.createdAtDisplay || new Date().toLocaleString('en-IN')
       };
 
       const hasVitalsForSummary = [historyRecord.weight, historyRecord.height, historyRecord.head, historyRecord.spo2, historyRecord.pulse, historyRecord.systolic, historyRecord.diastolic, historyRecord.temp]
@@ -2152,7 +2190,7 @@
         childName: historyRecord.childName,
         patientName: historyRecord.patientName,
         ...(hasVitalsForSummary ? { lastMeasurementRecord } : {}),
-        prescriptionHistory: arrayUnion({
+        prescriptionHistory: [...priorHistory.filter(item => (item.id || item.prescriptionSaveId) !== saveId), {
           id: saveId,
           prescriptionSaveId: historyRecord.prescriptionSaveId,
           patientId,
@@ -2165,7 +2203,7 @@
           type: historyRecord.type,
           createdAtIso: historyRecord.createdAtIso,
           createdAtDisplay: historyRecord.createdAtDisplay
-        }),
+        }],
         updatedAt: serverTimestamp()
       }, { merge: true });
       await saveBatch.commit();

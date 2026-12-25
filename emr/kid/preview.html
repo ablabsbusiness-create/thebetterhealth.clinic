@@ -545,7 +545,7 @@
          name up to 22pt at a 16pt body. 14px is the base the letterhead has
          always printed at, so it is now pinned there while the ratios below keep
          the proportions inside the header and footer unchanged. */
-      --rx-fs-chrome: 14px;
+      --rx-fs-chrome: var(--rx-fs);
       font-size: var(--rx-fs);
     }
 
@@ -2889,6 +2889,26 @@
       return `${count} ${unit}${count === 1 ? '' : 's'}`;
     }
 
+    function formatPrescriptionAge(record) {
+      const match = String(record?.dob || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (!match) return formatCompactAge(record?.age || '-');
+      const birth = new Date(+match[1], +match[2] - 1, +match[3]);
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      if (birth > today || birth.getFullYear() !== +match[1] || birth.getMonth() !== +match[2] - 1 || birth.getDate() !== +match[3]) return formatCompactAge(record?.age || '-');
+      let months = (today.getFullYear() - birth.getFullYear()) * 12 + today.getMonth() - birth.getMonth();
+      const anniversary = (count) => {
+        const first = new Date(birth.getFullYear(), birth.getMonth() + count, 1);
+        return new Date(first.getFullYear(), first.getMonth(), Math.min(birth.getDate(), new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()));
+      };
+      if (anniversary(months) > today) months--;
+      const anchor = anniversary(months);
+      const days = Math.round((Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) - Date.UTC(anchor.getFullYear(), anchor.getMonth(), anchor.getDate())) / 86400000);
+      const years = Math.floor(months / 12);
+      return [years ? years + ' yr' + (years === 1 ? '' : 's') : '',
+        (months % 12) + ' mnth' + (months % 12 === 1 ? '' : 's'),
+        days + ' day' + (days === 1 ? '' : 's')].filter(Boolean).join(' ');
+    }
+
     function formatCompactAge(value) {
       const rawValue = String(value || '').trim();
       if (!rawValue || rawValue === '-') {
@@ -3161,7 +3181,7 @@
         <section class="patient-band">
           <div>
             <div><strong>Name:</strong> ${escapeHtml(chartRecord?.childName || '-')}</div>
-            <div><strong>Age/Sex:</strong> ${escapeHtml(formatCompactAge(chartRecord?.age || '-'))} / ${escapeHtml(chartRecord?.gender || '-')}</div>
+            <div><strong>Age/Sex:</strong> ${escapeHtml(formatPrescriptionAge(chartRecord))} / ${escapeHtml(chartRecord?.gender || '-')}</div>
             <div><strong>Office ID:</strong> ${escapeHtml(patientId)}</div>
           </div>
           <div>
@@ -3533,7 +3553,7 @@
       const bandCols = [
         [
           ['Name', chartRecord?.childName || '-'],
-          ['Age/Sex', formatCompactAge(chartRecord?.age || '-') + ' / ' + (chartRecord?.gender || '-')],
+          ['Age/Sex', formatPrescriptionAge(chartRecord) + ' / ' + (chartRecord?.gender || '-')],
           ['Office ID', patientId]
         ],
         [
@@ -3776,6 +3796,16 @@
       // ---- footer -------------------------------------------------------------
       const signatureWidth = 34;
       const signatureHeight = 12;
+      // Keep the signature and designation together at the bottom of the
+      // final page whenever the remaining space permits.
+      setFont(SIZE.footer, 'normal');
+      const footerLines = Math.max(
+        pdf.splitTextToSize([branding.doctorName, branding.doctorDetails].filter(Boolean).join('\n'), contentWidth * 0.5).length,
+        branding.footerText ? pdf.splitTextToSize(branding.footerText, contentWidth * 0.45).length : 0
+      );
+      const footerHeight = (branding.signatureDataUrl ? signatureHeight + 1 : 7.5) + footerLines * lh(SIZE.footer);
+      ensureSpace(footerHeight);
+      y = Math.max(y, pageBottom - footerHeight);
       if (branding.signatureDataUrl) {
         ensureSpace(signatureHeight + lh(SIZE.footer) * 3);
         try {
@@ -4112,7 +4142,7 @@
       }
 
       prescriptionBuildPromise = (async () => {
-        const details = await buildPdf({ forceHeader: true });
+        const details = await buildPdf();
         const { pdf, patientId, childName, phone, previewBlob } = details;
         if (!isValidPatientId(patientId)) {
           throw new Error('Select a valid patient before saving a prescription.');
