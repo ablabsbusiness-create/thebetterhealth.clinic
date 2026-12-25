@@ -1018,6 +1018,7 @@
          for the case where that has not run yet. */
       @page {
         size: A4 portrait;
+        margin: 1cm 0.6cm 0.7cm 0cm;
       }
 
       :root {
@@ -1387,6 +1388,54 @@
       color: #4a5a4f;
       text-align: center;
       margin-top: 20px;
+    }
+
+    /* Print a standalone copy so screen containers cannot clip the prescription. */
+    #prescription-print-root { display: none; }
+
+    @media print {
+      html, body {
+        display: block !important;
+        position: static !important;
+        width: auto !important;
+        height: auto !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: visible !important;
+        background: white !important;
+      }
+      body > :not(#prescription-print-root) { display: none !important; }
+      #prescription-print-root {
+        display: block !important;
+        position: static !important;
+        width: 100% !important;
+        height: auto !important;
+        overflow: visible !important;
+      }
+      #prescription-print-root .rx-sheet {
+        display: block !important;
+        position: static !important;
+        width: 100% !important;
+        max-width: none !important;
+        min-height: 0 !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: visible !important;
+        border: 0 !important;
+        box-shadow: none !important;
+      }
+      #prescription-print-root .rx-sheet-header { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+      body:not(.print-with-header) #prescription-print-root .rx-sheet-header { display: none !important; }
+      body.print-with-header #prescription-print-root .rx-sheet-header { display: grid !important; }
+      #prescription-print-root .patient-band { grid-template-columns: 1.2fr 1fr 0.9fr !important; }
+      #prescription-print-root .mini-chart-grid {
+        display: grid !important;
+        grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+      }
+      #prescription-print-root .medicine-table-wrap { overflow: visible !important; }
+      #prescription-print-root .medicine-table { min-width: 0 !important; width: 100% !important; }
     }
 
   </style>
@@ -4626,23 +4675,48 @@
       }
     });
 
-    printPdfBtn.addEventListener('click', async () => {
-      printPdfBtn.disabled = true;
-      printPdfBtn.textContent = 'Opening print...';
+    function preparePrescriptionPrintSheet() {
+      let root = document.getElementById('prescription-print-root');
+      if (!root) {
+        root = document.createElement('div');
+        root.id = 'prescription-print-root';
+        root.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(root);
+      }
+      const copy = rxSheet.cloneNode(true);
+      copy.removeAttribute('id');
+      copy.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
+      root.replaceChildren(copy);
+      applyPrintPageRule(normalizePrescriptionLayout(getPrescriptionBranding()));
+    }
 
-      try {
-        // Print the live sheet rather than a rasterised PDF of it. The browser
-        // lays out real text and the SVG-free chart images at printer
-        // resolution, so glyphs stay sharp, the text stays selectable, and page
-        // breaks land between elements instead of slicing through a table row.
-        // The stored/WhatsApp copy is still a generated PDF - see
-        // ensurePrescriptionSaved() - because Storage needs an actual file.
+    window.addEventListener('beforeprint', preparePrescriptionPrintSheet);
+    window.addEventListener('afterprint', () => document.getElementById('prescription-print-root')?.remove());
+
+    printPdfBtn.addEventListener('click', async () => {
+      const printWindow = window.open('', '_blank');
+      if (!printWindow) {
+        preparePrescriptionPrintSheet();
         window.print();
-        ensurePrescriptionSaved().catch((error) => {
-          console.warn(`Prescription background save failed: ${error.message}`);
-        });
+        return;
+      }
+      printWindow.document.title = 'Preparing prescription';
+      printWindow.document.body.textContent = 'Preparing prescription PDF...';
+      printPdfBtn.disabled = true;
+      printPdfBtn.textContent = 'Preparing PDF...';
+      try {
+        const { pdf } = await buildPdf();
+        const url = URL.createObjectURL(pdf.output('blob'));
+        printWindow.location.replace(url);
+        window.setTimeout(() => {
+          try { printWindow.focus(); printWindow.print(); } catch (error) {
+            console.warn('Use the PDF viewer print button to print the prescription.', error);
+          }
+        }, 1500);
+        window.setTimeout(() => URL.revokeObjectURL(url), 300000);
       } catch (error) {
-        console.warn(`Unable to print prescription: ${error.message}`);
+        printWindow.close();
+        setPreviewStatus('Unable to prepare the print PDF: ' + error.message);
       } finally {
         printPdfBtn.disabled = false;
         printPdfBtn.textContent = 'Print';
@@ -4761,6 +4835,7 @@
     });
 
     applySavedPreviewSettings();
+    applyPrescriptionLayoutStyles(getPrescriptionBranding());
     window.addEventListener('storage', (event) => {
       if (event.key === PRINT_HEADER_MODE_STORAGE_KEY) {
         applySavedPreviewSettings();
