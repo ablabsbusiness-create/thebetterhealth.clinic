@@ -1,37 +1,22 @@
-const CACHE_NAME = 'better-emr-v1';
-const CORE_ASSETS = [
-  '/emr/site.webmanifest',
-  '/emr/icons/icon-192.png',
-  '/emr/icons/icon-512.png',
-  '/favicon.ico'
-];
+// Always use the network for clinic content. Remove caches created by older workers.
+const LEGACY_CACHE_PREFIXES = ['better-kids-', 'better-lungs-', 'better-emr-'];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS))
-  );
-  self.skipWaiting();
+  event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) => Promise.all(
-      keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
-    ))
-  );
-  self.clients.claim();
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(names
+      .filter(name => LEGACY_CACHE_PREFIXES.some(prefix => name.startsWith(prefix)))
+      .map(name => caches.delete(name)));
+    await self.clients.claim();
+  })());
 });
 
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
-
-  event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-        return response;
-      })
-      .catch(() => caches.match(event.request))
-  );
+  const request = event.request;
+  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  event.respondWith(fetch(request, { cache: 'no-store' }));
 });

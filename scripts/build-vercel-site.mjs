@@ -127,4 +127,35 @@ for (const app of emrApps) {
   cpSync(resolve(appDir, 'dist'), target, { recursive: true, force: true });
 }
 
+// Ask browsers with an older clinic worker to check for the network-only replacement.
+// Do not reload open forms or clear application storage containing drafts.
+const workerUpdateScript = `<script>
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.getRegistrations().then(registrations => {
+      for (const registration of registrations) {
+        const scope = new URL(registration.scope);
+        if (scope.origin === location.origin && ['/emr/', '/emr/kid/', '/emr/lungs/'].includes(scope.pathname)) {
+          registration.update().catch(() => {});
+        }
+      }
+    }).catch(() => {});
+  }
+</script>`;
+
+function requestLegacyWorkerUpdates(directory) {
+  for (const name of readdirSync(directory)) {
+    const file = join(directory, name);
+    if (statSync(file).isDirectory()) {
+      requestLegacyWorkerUpdates(file);
+    } else if (name.endsWith('.html')) {
+      const html = readFileSync(file, 'utf8');
+      if (html.toLowerCase().includes('</head>')) {
+        writeFileSync(file, html.replace('</head>', workerUpdateScript + String.fromCharCode(10) + '</head>'));
+      }
+    }
+  }
+}
+
+requestLegacyWorkerUpdates(outputRoot);
+
 console.log(`Built combined Vercel output at ${outputRoot}`);
