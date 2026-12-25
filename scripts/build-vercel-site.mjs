@@ -1,5 +1,6 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { extname, join, resolve, relative, sep } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 
 const repoRoot = resolve(import.meta.dirname, '..');
@@ -127,6 +128,11 @@ for (const app of emrApps) {
   cpSync(resolve(appDir, 'dist'), target, { recursive: true, force: true });
 }
 
+// Each build has a unique identifier, including redeployments of the same commit.
+const emrBuildId = randomUUID();
+const freshnessScript = readFileSync(resolve(repoRoot, 'scripts/emr-freshness.js'), 'utf8');
+writeFileSync(resolve(outputRoot, 'emr', 'build-version.json'), JSON.stringify({ buildId: emrBuildId }));
+
 // Ask browsers with an older clinic worker to check for the network-only replacement.
 // Do not reload open forms or clear application storage containing drafts.
 const workerUpdateScript = `<script>
@@ -150,7 +156,13 @@ function requestLegacyWorkerUpdates(directory) {
     } else if (name.endsWith('.html')) {
       const html = readFileSync(file, 'utf8');
       if (html.toLowerCase().includes('</head>')) {
-        writeFileSync(file, html.replace('</head>', workerUpdateScript + String.fromCharCode(10) + '</head>'));
+        const path = relative(outputRoot, file).split(sep).join('/');
+        const isClinicPage = /^emr\/(kid|lungs)\//.test(path);
+        const guard = isClinicPage
+          ? '<script data-emr-build="' + emrBuildId + '">' + freshnessScript + '</script>'
+          : '';
+        const withGuard = guard ? html.replace('<head>', '<head>' + guard) : html;
+        writeFileSync(file, withGuard.replace('</head>', workerUpdateScript + String.fromCharCode(10) + '</head>'));
       }
     }
   }

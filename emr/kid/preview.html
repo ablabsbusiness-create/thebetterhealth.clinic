@@ -785,20 +785,20 @@
          signature instead of a long gap in the middle of the sheet. */
       margin-top: 8px;
       padding-top: 0;
-      flex-direction: row-reverse;
-      text-align: right;
+      flex-direction: row;
+      text-align: left;
       font-size: calc(var(--rx-fs-chrome) * 0.714);
       line-height: 1.15;
     }
 
     .rx-footer .signature-image, .rx-footer .signature-line {
-      margin-left: auto;
-      object-position: right bottom;
+      margin-left: 0;
+      object-position: left bottom;
     }
 
     .footer-address {
       max-width: 300px;
-      text-align: left;
+      text-align: right;
       font-size: calc(var(--rx-fs-chrome) * 0.643);
       line-height: 1.18;
     }
@@ -3854,7 +3854,7 @@
       const rightEdge = left + contentWidth;
       if (branding.signatureDataUrl) {
         try {
-          pdf.addImage(branding.signatureDataUrl, 'PNG', rightEdge - signatureWidth, y, signatureWidth, signatureHeight, undefined, 'FAST');
+          pdf.addImage(branding.signatureDataUrl, 'PNG', left, y, signatureWidth, signatureHeight, undefined, 'FAST');
         } catch (error) {
           console.warn('Unable to place signature in PDF: ' + error.message);
         }
@@ -3863,15 +3863,15 @@
         y += 6;
         pdf.setDrawColor(17);
         pdf.setLineWidth(0.3);
-        pdf.line(rightEdge - signatureWidth - 6, y, rightEdge, y);
+        pdf.line(left, y, left + signatureWidth + 6, y);
         y += 1.5;
       }
       const footerTextTop = y;
-      drawParagraph(branding.doctorName, rightEdge, SIZE.footer, 'bold', contentWidth * 0.5, 'right');
-      drawParagraph(branding.doctorDetails, rightEdge, SIZE.footer, 'normal', contentWidth * 0.5, 'right');
+      drawParagraph(branding.doctorName, left, SIZE.footer, 'bold', contentWidth * 0.5);
+      drawParagraph(branding.doctorDetails, left, SIZE.footer, 'normal', contentWidth * 0.5);
       const footerRightBottom = y;
       y = footerTextTop + (SIZE.footer - SIZE.footerAddress) * PT_TO_MM;
-      drawParagraph(branding.footerText, left, SIZE.footerAddress, 'normal', contentWidth * 0.45);
+      drawParagraph(branding.footerText, rightEdge, SIZE.footerAddress, 'normal', contentWidth * 0.45, 'right');
       y = Math.max(footerRightBottom, y);
 
       return pdf;
