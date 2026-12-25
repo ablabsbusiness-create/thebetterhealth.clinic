@@ -773,6 +773,7 @@
                 <input id="age-months" name="ageMonths" type="text" inputmode="numeric" placeholder="Mnths">
                 <input id="age-days" name="ageDays" type="text" inputmode="numeric" placeholder="Days" aria-label="Age in days">
               </div>
+              <small id="dob-calculation-status" aria-live="polite"></small>
             </div>
 
             <div class="field">
@@ -858,6 +859,8 @@
     const ageYearsInput = document.getElementById('age-years');
     const ageMonthsInput = document.getElementById('age-months');
     const ageDaysInput = document.getElementById('age-days');
+    const dobCalculationStatus = document.getElementById('dob-calculation-status');
+    let dobCalculatedFromAge = false;
     const guardianRelationshipSelect = document.getElementById('guardian-relationship');
     const consentCheckbox = document.getElementById('consent-checkbox');
     const searchParams = new URLSearchParams(window.location.search);
@@ -897,8 +900,8 @@
     }
 
     function parseAgePart(value) {
-      const numeric = Number.parseInt(String(value || '').trim(), 10);
-      return Number.isFinite(numeric) && numeric >= 0 ? numeric : NaN;
+      const text = String(value || '').trim();
+      return /^\d+$/.test(text) ? Number(text) : NaN;
     }
 
     function isTbkPatientId(value) {
@@ -1028,7 +1031,7 @@
         parentName: newPatientForm.elements.parentName.value.trim(),
         gender: newPatientForm.elements.gender.value,
         dob: normalizedDob,
-        dobEstimated: !parseDobInput(dobDayInput.value, dobMonthInput.value, dobYearInput.value) && Boolean(normalizedDob),
+        dobEstimated: dobCalculatedFromAge && Boolean(normalizedDob),
         phone: normalizedPhone,
         mobileNumber: normalizedPhone,
         email: newPatientForm.elements.email.value.trim(),
@@ -1099,16 +1102,17 @@
       const normalizedDob = parseDobInput(dobDayInput.value, dobMonthInput.value, dobYearInput.value);
       const dobPartiallyEntered = [dobDayInput, dobMonthInput, dobYearInput]
         .some((input) => input.value.trim());
-      if (dobPartiallyEntered && !normalizedDob) {
+      if (dobPartiallyEntered && (!normalizedDob || (dobCalculatedFromAge && !getDobFromAgeParts(...[ageYearsInput, ageMonthsInput, ageDaysInput].map(input => parseAgePart(input.value)))))) {
         dobYearInput.setCustomValidity('Please enter a valid date of birth.');
       } else {
         dobYearInput.setCustomValidity('');
       }
 
       if (!normalizedDob && [ageYearsInput, ageMonthsInput, ageDaysInput].some(input => input.value.trim())) {
-        const values = [ageYearsInput, ageMonthsInput, ageDaysInput].map(input => parseAgePart(input.value));
-        if (!getDobFromAgeParts(values[0], values[1], values[2])) {
-          setSaveStatus("Enter a valid age with months 0?11 and days 0?30.", "error");
+        const inputs = [ageYearsInput, ageMonthsInput, ageDaysInput];
+        const values = inputs.map(input => parseAgePart(input.value));
+        if (inputs.some((input, index) => input.value.trim() && !Number.isFinite(values[index])) || !getDobFromAgeParts(...values)) {
+          setSaveStatus('Enter a valid age with months 0?11 and days 0?30.', 'error');
           return;
         }
       }
@@ -1143,13 +1147,26 @@
 
     [ageYearsInput, ageMonthsInput, ageDaysInput].forEach(input => {
       input.addEventListener('input', () => {
-        [dobDayInput, dobMonthInput, dobYearInput].forEach(part => { part.value = ''; part.setCustomValidity(''); });
+        const ageInputs = [ageYearsInput, ageMonthsInput, ageDaysInput];
+        const parts = ageInputs.map(part => parseAgePart(part.value));
+        const hasAge = ageInputs.some(part => part.value.trim());
+        const validParts = ageInputs.every((part, index) => !part.value.trim() || Number.isFinite(parts[index]));
+        const iso = hasAge && validParts ? getDobFromAgeParts(...parts) : '';
+        const [year = '', month = '', day = ''] = iso.split('-');
+        dobDayInput.value = day;
+        dobMonthInput.value = month;
+        dobYearInput.value = year;
+        dobYearInput.setCustomValidity('');
+        dobCalculatedFromAge = Boolean(iso);
+        dobCalculationStatus.textContent = iso ? 'Estimated date of birth calculated from age.' : hasAge ? 'Enter a valid age in years, months (0?11) and days (0?30).' : '';
       });
     });
     const dobInputSequence = [dobDayInput, dobMonthInput, dobYearInput];
 
     dobInputSequence.forEach((input, index) => {
       input.addEventListener('input', () => {
+        dobCalculatedFromAge = false;
+        dobCalculationStatus.textContent = '';
         dobYearInput.setCustomValidity('');
 
         const dobIso = parseDobInput(dobDayInput.value, dobMonthInput.value, dobYearInput.value);

@@ -1132,7 +1132,7 @@
                   <label class="metric-title" for="height">Height (cm) <span class="required">*</span></label>
                 </div>
                 <div class="metric-input-wrap">
-                  <input id="height" name="height" type="number" min="0" step="0.1" placeholder="e.g. 88.0">
+                  <input id="height" name="height" type="number" min="0" step="0.01" placeholder="e.g. 88.0">
                   <span class="metric-helper">Enter height or length in centimeters.</span>
                 </div>
               </div>
@@ -1143,7 +1143,7 @@
                   <label class="metric-title" for="head">OFC (cm) <span class="required">*</span></label>
                 </div>
                 <div class="metric-input-wrap">
-                  <input id="head" name="head" type="number" min="0" step="0.1" placeholder="e.g. 48.5">
+                  <input id="head" name="head" type="number" min="0" step="0.01" placeholder="e.g. 48.5">
                   <span class="metric-helper">Occipito-frontal circumference in centimeters.</span>
                 </div>
               </div>
@@ -1154,7 +1154,7 @@
                   <label class="metric-title" for="spo2">SPO2 (%)</label>
                 </div>
                 <div class="metric-input-wrap">
-                  <input id="spo2" name="spo2" type="number" min="0" max="100" step="1" placeholder="e.g. 99">
+                  <input id="spo2" name="spo2" type="number" min="0" max="100" step="0.01" placeholder="e.g. 99">
                   <span class="metric-helper">Peripheral oxygen saturation percentage.</span>
                 </div>
               </div>
@@ -1165,7 +1165,7 @@
                   <label class="metric-title" for="pulse">Pulse (/min)</label>
                 </div>
                 <div class="metric-input-wrap">
-                  <input id="pulse" name="pulse" type="number" min="0" step="1" placeholder="e.g. 108">
+                  <input id="pulse" name="pulse" type="number" min="0" step="0.01" placeholder="e.g. 108">
                   <span class="metric-helper">Heart rate in beats per minute.</span>
                 </div>
               </div>
@@ -1176,7 +1176,7 @@
                   <label class="metric-title" for="systolic">Systolic (mmHg)</label>
                 </div>
                 <div class="metric-input-wrap">
-                  <input id="systolic" name="systolic" type="number" min="0" step="1" placeholder="e.g. 100">
+                  <input id="systolic" name="systolic" type="number" min="0" step="0.01" placeholder="e.g. 100">
                   <span class="metric-helper">Upper blood pressure reading.</span>
                 </div>
               </div>
@@ -1187,7 +1187,7 @@
                   <label class="metric-title" for="diastolic">Diastolic (mmHg)</label>
                 </div>
                 <div class="metric-input-wrap">
-                  <input id="diastolic" name="diastolic" type="number" min="0" step="1" placeholder="e.g. 64">
+                  <input id="diastolic" name="diastolic" type="number" min="0" step="0.01" placeholder="e.g. 64">
                   <span class="metric-helper">Lower blood pressure reading.</span>
                 </div>
               </div>
@@ -1198,7 +1198,7 @@
                   <label class="metric-title" for="temperature">Temp (C)</label>
                 </div>
                 <div class="metric-input-wrap">
-                  <input id="temperature" name="temperature" type="number" min="0" step="0.1" placeholder="e.g. 37.1">
+                  <input id="temperature" name="temperature" type="number" min="0" step="0.01" placeholder="e.g. 37.1">
                   <span class="metric-helper">Body temperature in Celsius.</span>
                 </div>
               </div>
@@ -2108,7 +2108,7 @@
             return null;
           }
 
-          const formattedValue = value.toFixed(metricKey === 'weight' ? 2 : 1);
+          const formattedValue = value.toFixed(2);
           const unit = metricKey === 'height' || metricKey === 'head' ? 'cm' : metricKey === 'bmi' ? '' : 'kg';
           return {
             color: region.color,
