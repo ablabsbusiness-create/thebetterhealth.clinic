@@ -783,25 +783,22 @@
          being pushed to the bottom of the page with margin-top:auto. Any
          leftover height on a short prescription is now blank paper below the
          signature instead of a long gap in the middle of the sheet. */
-      margin-top: 0;
+      margin-top: 8px;
       padding-top: 0;
+      flex-direction: row-reverse;
+      text-align: right;
       font-size: calc(var(--rx-fs-chrome) * 0.714);
       line-height: 1.15;
     }
 
-    .rx-footer.is-footer-right {
-      flex-direction: row-reverse;
-      text-align: right;
-    }
-
-    .rx-footer.is-footer-right .signature-image {
+    .rx-footer .signature-image, .rx-footer .signature-line {
       margin-left: auto;
       object-position: right bottom;
     }
 
     .footer-address {
       max-width: 300px;
-      text-align: right;
+      text-align: left;
       font-size: calc(var(--rx-fs-chrome) * 0.643);
       line-height: 1.18;
     }
@@ -1128,7 +1125,7 @@
       }
 
       .rx-footer {
-        margin-top: 0;
+        margin-top: 2mm;
         padding-top: 0;
       }
 
@@ -3845,44 +3842,37 @@
       // ---- footer -------------------------------------------------------------
       const signatureWidth = 34;
       const signatureHeight = 12;
-      // Keep the signature and designation together at the bottom of the
-      // final page whenever the remaining space permits.
+      // Keep the signature block together, immediately after the charts.
       setFont(SIZE.footer, 'normal');
       const footerLines = Math.max(
         pdf.splitTextToSize([branding.doctorName, branding.doctorDetails].filter(Boolean).join('\n'), contentWidth * 0.5).length,
         branding.footerText ? pdf.splitTextToSize(branding.footerText, contentWidth * 0.45).length : 0
       );
-      const footerHeight = (branding.signatureDataUrl ? signatureHeight + 1 : 7.5) + footerLines * lh(SIZE.footer);
+      const footerHeight = 3 + (branding.signatureDataUrl ? signatureHeight + 1 : 7.5) + footerLines * lh(SIZE.footer);
       ensureSpace(footerHeight);
-      y = Math.max(y, pageBottom - footerHeight);
+      y += 3;
+      const rightEdge = left + contentWidth;
       if (branding.signatureDataUrl) {
-        ensureSpace(signatureHeight + lh(SIZE.footer) * 3);
         try {
-          pdf.addImage(branding.signatureDataUrl, 'PNG', left, y, signatureWidth, signatureHeight, undefined, 'FAST');
+          pdf.addImage(branding.signatureDataUrl, 'PNG', rightEdge - signatureWidth, y, signatureWidth, signatureHeight, undefined, 'FAST');
         } catch (error) {
           console.warn('Unable to place signature in PDF: ' + error.message);
         }
         y += signatureHeight + 1;
       } else {
-        ensureSpace(lh(SIZE.footer) * 3 + 6);
         y += 6;
         pdf.setDrawColor(17);
         pdf.setLineWidth(0.3);
-        pdf.line(left, y, left + signatureWidth + 6, y);
+        pdf.line(rightEdge - signatureWidth - 6, y, rightEdge, y);
         y += 1.5;
       }
-
-      // Both footer columns start here - level with the doctor's name. The
-      // address used to start above the signature, so it printed
-      // a line and a half higher than the block it sits beside.
       const footerTextTop = y;
-      drawParagraph(branding.doctorName, left, SIZE.footer, 'bold', contentWidth * 0.5);
-      drawParagraph(branding.doctorDetails, left, SIZE.footer, 'normal', contentWidth * 0.5);
-
-      const footerLeftBottom = y;
+      drawParagraph(branding.doctorName, rightEdge, SIZE.footer, 'bold', contentWidth * 0.5, 'right');
+      drawParagraph(branding.doctorDetails, rightEdge, SIZE.footer, 'normal', contentWidth * 0.5, 'right');
+      const footerRightBottom = y;
       y = footerTextTop + (SIZE.footer - SIZE.footerAddress) * PT_TO_MM;
-      drawParagraph(branding.footerText, left + contentWidth, SIZE.footerAddress, 'normal', contentWidth * 0.45, 'right');
-      y = Math.max(footerLeftBottom, y);
+      drawParagraph(branding.footerText, left, SIZE.footerAddress, 'normal', contentWidth * 0.45);
+      y = Math.max(footerRightBottom, y);
 
       return pdf;
     }
