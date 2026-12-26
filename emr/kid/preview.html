@@ -1416,6 +1416,7 @@
         display: block !important;
         position: static !important;
         width: 100% !important;
+        min-width: 0 !important;
         max-width: none !important;
         min-height: 0 !important;
         height: auto !important;
@@ -1424,17 +1425,33 @@
         overflow: visible !important;
         border: 0 !important;
         box-shadow: none !important;
+        transform: none !important;
+      }
+      html body #prescription-print-root .rx-sheet {
+        width: 100% !important;
+        min-width: 0 !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        transform: none !important;
       }
       #prescription-print-root .rx-sheet-header { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
       body:not(.print-with-header) #prescription-print-root .rx-sheet-header { display: none !important; }
       body.print-with-header #prescription-print-root .rx-sheet-header { display: grid !important; }
       #prescription-print-root .patient-band { grid-template-columns: 1.2fr 1fr 0.9fr !important; }
-      #prescription-print-root .mini-chart-grid {
+      html body #prescription-print-root .mini-chart-grid {
         display: grid !important;
-        grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+        grid-template-columns: repeat(var(--chart-columns, 3), minmax(0, 1fr)) !important;
       }
       #prescription-print-root .medicine-table-wrap { overflow: visible !important; }
       #prescription-print-root .medicine-table { min-width: 0 !important; width: 100% !important; }
+      /* Mobile screen styles add space for the fixed navigation. It must not paginate. */
+      html body:has(#preview-status) {
+        padding: 0 !important;
+        margin: 0 !important;
+        min-height: 0 !important;
+        height: auto !important;
+      }
     }
 
   </style>

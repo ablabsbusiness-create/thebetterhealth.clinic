@@ -903,14 +903,14 @@
     }
 
     .cancel-visit-btn {
-      min-height: 42px;
-      padding: 0 16px;
-      border-radius: 12px;
-      border: 1.5px solid #b42318;
-      background: #fff;
+      min-height: 36px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid #f1c6c2;
+      background: #fff8f7;
       color: #b42318;
       font: inherit;
-      font-size: 14px;
+      font-size: 12px;
       font-weight: 700;
       cursor: pointer;
     }
@@ -1636,7 +1636,7 @@
 
     .prescription-preview-entry {
       display: grid;
-      grid-template-rows: auto auto minmax(0, auto);
+      grid-template-rows: auto minmax(0, auto);
       gap: 8px;
       flex: 0 0 100%;
       min-height: 0;
@@ -1761,10 +1761,36 @@
     }
 
     .prescription-preview-actions {
+      position: absolute;
+      inset: 8px 8px auto;
+      z-index: 4;
       display: flex;
-      flex-wrap: wrap;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+
+    .prescription-preview-actions a {
+      pointer-events: auto;
+      width: 40px;
+      height: 40px;
+      min-height: 40px;
+      padding: 0;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
       justify-content: center;
-      gap: 8px;
+    }
+
+    .prescription-preview-actions .prescription-preview-edit-chip { margin-left: auto; }
+
+    .prescription-preview-actions svg {
+      width: 18px;
+      height: 18px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
 
     .prescription-preview-open-chip {
@@ -2127,6 +2153,28 @@
 
   </style>
   <link rel="stylesheet" href="mobile-app.css" />
+  <style>
+    .prescription-preview-card .prescription-preview-actions {
+      width: auto;
+      max-width: none;
+    }
+    .prescription-preview-card .prescription-preview-actions a {
+      width: 40px;
+      height: 40px;
+      min-height: 40px;
+      padding: 0;
+      border-radius: 50%;
+      flex: 0 0 40px;
+    }
+    .doctor-patient-meta .cancel-visit-btn {
+      width: auto;
+      min-height: 36px;
+      padding: 0 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      box-shadow: none;
+    }
+  </style>
 </head>
 <body class="search-page">
   <header class="site-header">
@@ -4813,13 +4861,12 @@
               const waitingForStorageUrl = Boolean(!downloadUrl && storagePath);
               const storageLookupPending = !storagePrescriptionPatientIdsLoaded.has(getNormalizedPatientId(patientId));
               const editChipHtml = isPrescriptionEditable(entry)
-                ? `<a class="prescription-preview-edit-chip" href="${escapeHtml(getPrescriptionEditUrl(entry))}">Edit</a>`
+                ? `<a class="prescription-preview-edit-chip" href="${escapeHtml(getPrescriptionEditUrl(entry))}" aria-label="Edit prescription" title="Edit prescription"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1 12-12a2.8 2.8 0 0 0-4-4L4 15z"/></svg></a>`
                 : '';
               const openChipHtml = downloadUrl
-                ? `<a class="prescription-preview-open-chip" href="${cardUrl}" target="_blank" rel="noopener noreferrer">Open prescription</a>`
+                ? `<a class="prescription-preview-open-chip" href="${cardUrl}" target="_blank" rel="noopener noreferrer" aria-label="Open prescription PDF" title="Open prescription PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5h6v6M19 5l-9 9"/><path d="M10 6H6a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-4"/></svg></a>`
                 : '';
-              // Actions sit above the A4 preview: below it they fell off the
-              // bottom of a tablet screen.
+              // Keep actions visible on the preview without taking a separate row.
               const actionsHtml = openChipHtml || editChipHtml
                 ? `<div class="prescription-preview-actions">${openChipHtml}${editChipHtml}</div>`
                 : '';
@@ -4830,10 +4877,10 @@
               return `
                 <div class="prescription-preview-entry">
                   <div class="prescription-date">${formatPrescriptionDate(entry)}</div>
-                  ${actionsHtml}
                   ${shouldShowPhotoPreview
                     ? `
                       <div class="prescription-preview-card" data-open-prescription-url="${cardUrl}" data-preview-image-url="${cardPreviewUrl}">
+                        ${actionsHtml}
                         <div class="prescription-preview-surface">
                           <div class="prescription-preview-placeholder">Preparing preview...</div>
                           <img class="prescription-preview-frame" data-preview-image-url="${cardPreviewUrl}" alt="Prescription preview ${index + 1}" loading="${previewLoadingAttr}" decoding="async" fetchpriority="${previewFetchPriorityAttr}">
@@ -4842,6 +4889,7 @@
                     `
                     : `
                       <div class="prescription-preview-card" data-open-prescription-url="${cardUrl}" data-preview-image-url="${cardPreviewUrl}">
+                        ${actionsHtml}
                         <div class="prescription-preview-surface${shouldEmbedPdf || shouldRenderPdfPage ? '' : ' is-tap-preview'}">
                           ${shouldEmbedPdf
                             ? `
@@ -5391,6 +5439,8 @@
         window.open(prescriptionOpenChip.href, '_blank', 'noopener,noreferrer');
         return;
       }
+
+      if (target.closest('.prescription-preview-edit-chip')) return;
 
       if (toggleHistoryPatientId) {
         historyShowAll[toggleHistoryPatientId] = !historyShowAll[toggleHistoryPatientId];
