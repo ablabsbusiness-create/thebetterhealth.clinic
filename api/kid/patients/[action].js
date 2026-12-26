@@ -209,6 +209,32 @@ async function handleNextId(req, res) {
   }
 }
 
+// Staff-only duplicate lookup. Project identity fields only, including legacy phone formats.
+async function findPatientMatches(db, phoneValue, nameValue = '') {
+  const phone = normalizePhone(phoneValue);
+  const name = clean(nameValue).toLowerCase().replace(/\s+/g, ' ');
+  if (phone.length !== 10 && name.length < 3) return [];
+  const snapshot = await db.collection(`${CLINIC_NAMESPACE}/patients`)
+    .select('patientId', 'childName', 'parentName', 'phone', 'mobileNumber', 'dob', 'gender').get();
+  return snapshot.docs.map(doc => ({ ...doc.data(), patientId: doc.data().patientId || doc.id }))
+    .filter(patient => (phone.length === 10 && [patient.phone, patient.mobileNumber].some(v => normalizePhone(v) === phone))
+      || (name.length >= 3 && clean(patient.childName).toLowerCase().replace(/\s+/g, ' ') === name))
+    .slice(0, 15)
+    .map(({ patientId, childName, parentName, dob, gender, phone, mobileNumber }) =>
+      ({ patientId, childName, parentName, dob, gender, phone: normalizePhone(phone || mobileNumber) }));
+}
+
+async function handleMatches(req, res) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed.' });
+  try {
+    const body = await readJsonBody(req);
+    const matches = await findPatientMatches(getAdminDb(), body.phone, body.name);
+    sendJson(res, 200, { matches });
+  } catch (error) {
+    sendJson(res, 500, { error: 'Unable to check existing patients.' });
+  }
+}
+
 async function handleCreate(req, res) {
   if (req.method !== 'POST') {
     sendJson(res, 405, { error: 'Method not allowed.' });
@@ -235,6 +261,10 @@ async function handleCreate(req, res) {
 
   try {
     const db = getAdminDb();
+    if (body.allowDuplicate !== true) {
+      const matches = await findPatientMatches(db, patientRecord.phone, patientRecord.childName);
+      if (matches.length) return sendJson(res, 409, { error: 'Existing patient profiles found.', matches });
+    }
     const { patientId, patientRef } = await allocatePatientId(db);
     const now = admin.firestore.FieldValue.serverTimestamp();
     const savedRecord = {
@@ -262,6 +292,11 @@ export default async function handler(req, res) {
 
   if (action === 'next-id') {
     await handleNextId(req, res);
+    return;
+  }
+
+  if (action === 'matches') {
+    await handleMatches(req, res);
     return;
   }
 

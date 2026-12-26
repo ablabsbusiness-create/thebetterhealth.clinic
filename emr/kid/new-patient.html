@@ -832,6 +832,15 @@
     </section>
   </div>
 
+  <dialog id="patient-match-dialog" style="max-width:min(520px,92vw);border:1px solid #d7e2d9;border-radius:16px;padding:20px">
+    <h2>Possible existing patients</h2>
+    <p>Check these profiles before creating a new patient. Siblings may share a phone number.</p>
+    <div id="patient-match-list"></div>
+    <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
+      <button type="button" id="match-dismiss" class="btn-secondary">Back to form</button>
+      <button type="button" id="match-new" class="btn-primary">Create a new profile</button>
+    </div>
+  </dialog>
   <script type="module">
     // No Firebase import: this page is public. Patient creation and ID
     // allocation both happen server-side via /api/kid/patients/*.
@@ -864,6 +873,58 @@
     const guardianRelationshipSelect = document.getElementById('guardian-relationship');
     const consentCheckbox = document.getElementById('consent-checkbox');
     const searchParams = new URLSearchParams(window.location.search);
+    const matchDialog = document.getElementById('patient-match-dialog');
+    const matchList = document.getElementById('patient-match-list');
+    const phoneInput = document.getElementById('mobile-number');
+    const childInput = document.getElementById('child-name');
+    let allowDuplicate = false;
+    let matchTimer = 0;
+    let matchRequest = 0;
+    let lastMatchKey = '';
+    function showPatientMatches(matches) {
+      matchList.replaceChildren();
+      for (const patient of matches) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn-secondary';
+        button.style.cssText = 'display:block;width:100%;text-align:left;margin:6px 0;padding:10px';
+        button.textContent = [patient.childName, patient.patientId, patient.dob, patient.parentName, patient.phone].filter(Boolean).join(' · ');
+        button.addEventListener('click', () => {
+          window.location.href = '/emr/kid/prescription-growth-chart-dashboard?patientId=' + encodeURIComponent(patient.patientId);
+        });
+        matchList.appendChild(button);
+      }
+      if (!matchDialog.open) matchDialog.showModal();
+    }
+    async function checkPatientMatches() {
+      const phone = normalizePhone(phoneInput.value);
+      const name = childInput.value.trim();
+      const key = phone + '|' + name.toLowerCase();
+      if ((phone.length !== 10 && name.length < 3) || key === lastMatchKey) return;
+      const requestId = ++matchRequest;
+      try {
+        const response = await fetch('/api/kid/patients/matches', {
+          method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone, name })
+        });
+        const data = await response.json();
+        if (requestId !== matchRequest || !response.ok) return;
+        lastMatchKey = key;
+        if (data.matches?.length) showPatientMatches(data.matches);
+      } catch { /* Creation still checks for duplicates on the server. */ }
+    }
+    [phoneInput, childInput].forEach(input => input.addEventListener('input', () => {
+      allowDuplicate = false;
+      ++matchRequest;
+      window.clearTimeout(matchTimer);
+      matchTimer = window.setTimeout(checkPatientMatches, 450);
+    }));
+    document.getElementById('match-dismiss').addEventListener('click', () => matchDialog.close());
+    document.getElementById('match-new').addEventListener('click', () => {
+      allowDuplicate = true;
+      matchDialog.close();
+      setSaveStatus('New profile selected. Continue to create it.', 'ready');
+    });
     function setSaveStatus(message, tone = '') {
       if (!saveStatus) {
         return;
@@ -1051,7 +1112,7 @@
             'Content-Type': 'application/json'
           },
           credentials: 'same-origin',
-          body: JSON.stringify({ patient: patientRecord })
+          body: JSON.stringify({ patient: patientRecord, allowDuplicate })
         });
         result = await response.json().catch(() => ({}));
 
@@ -1060,6 +1121,10 @@
           return null;
         }
 
+        if (response.status === 409 && result.matches?.length) {
+          showPatientMatches(result.matches);
+          return null;
+        }
         if (!response.ok || !result?.patientId) {
           throw new Error(result?.error || 'Unable to assign a patient ID right now.');
         }

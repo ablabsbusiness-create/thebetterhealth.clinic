@@ -2611,7 +2611,7 @@
   </div>
 
   <script type="module">
-    import { jsPDF } from 'https://cdn.jsdelivr.net/npm/jspdf@3.0.3/+esm';
+    import { jsPDF } from 'jspdf';
     import { addDoc, arrayUnion, collection, deleteField, doc, getDoc, getDocs, increment, query, serverTimestamp, setDoc, where, writeBatch } from 'https://www.gstatic.com/firebasejs/12.7.0/firebase-firestore.js';
     import { getDownloadURL, getMetadata, ref, uploadBytes } from 'https://www.gstatic.com/firebasejs/12.7.0/firebase-storage.js';
     import { db, storage } from './lib/firebase-init.js';
@@ -3572,13 +3572,22 @@
         : `
           <div class="record-modal-empty">
             <div>No past entries found yet for this patient.</div>
-            ${renderHistoryDebugMessage()}
+
           </div>
         `;
 
       recordModal.innerHTML = `
         <div class="record-modal-body">
-          ${bodyMarkup}
+          <div class="record-grid-toolbar">
+            <button type="button" class="btn-secondary" data-close-record>Close</button>
+            <label>Add vitals for date <input id="new-vitals-date" type="date" max="${formatDateInputValue()}" value="${formatDateInputValue()}"></label>
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0">
+              ${RECORD_MODAL_METRICS.map(metric => `<label>${escapeHtml(metric.label)}<input type="number" min="0" step="0.01" data-new-vital="${metric.key}" style="width:100%"></label>`).join('')}
+            </div>
+            <button type="button" class="btn-primary" data-save-new-vitals>Save dated vitals</button>
+            <p role="status" id="new-vitals-status"></p>
+          </div>
+          ${entries.length ? bodyMarkup : '<p>No previous vitals yet.</p>'}
         </div>
       `;
     }
@@ -4900,9 +4909,7 @@
     }
 
     function buildCurrentChartPdfBlob() {
-      return generatedPdfBase64
-        ? decodeBase64ToBlob(generatedPdfBase64, 'application/pdf')
-        : buildPdfBlobFromPreviewPages();
+      return buildPdfBlobFromPreviewPages();
     }
 
     async function uploadLatestChartPdfToCloudStorage() {
@@ -5357,33 +5364,22 @@
     }
 
     function buildPdfBlobFromPreviewPages() {
-      const pdf = new jsPDF({
-        orientation: 'portrait',
-        unit: 'mm',
-        format: 'a4'
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pages = generatedPreviewPages.slice(0, 4);
+      const columns = pages.length >= 3 ? 2 : Math.max(1, pages.length);
+      const rows = Math.max(1, Math.ceil(pages.length / columns));
+      const margin = 10, gap = 4, top = 14;
+      const cellWidth = (pdf.internal.pageSize.getWidth() - margin * 2 - gap * (columns - 1)) / columns;
+      const cellHeight = (pdf.internal.pageSize.getHeight() - top - margin - gap * (rows - 1)) / rows;
+      pages.forEach((page, index) => {
+        const x = margin + (index % columns) * (cellWidth + gap);
+        const y = top + Math.floor(index / columns) * (cellHeight + gap);
+        const scale = Math.min(cellWidth / (page.width || 1725), (cellHeight - 6) / (page.height || 2367));
+        const w = (page.width || 1725) * scale, h = (page.height || 2367) * scale;
+        pdf.setFontSize(10);
+        pdf.text(page.label, x + cellWidth / 2, y + 4, { align: 'center' });
+        pdf.addImage(page.dataUrl, 'PNG', x + (cellWidth - w) / 2, y + 6, w, h, undefined, 'FAST');
       });
-
-      generatedPreviewPages.forEach((preview, index) => {
-        if (index > 0) {
-          pdf.addPage('a4', 'portrait');
-        }
-
-        const pageWidth = pdf.internal.pageSize.getWidth();
-        const pageHeight = pdf.internal.pageSize.getHeight();
-        const margin = 10;
-        const usableWidth = pageWidth - margin * 2;
-        const usableHeight = pageHeight - 24;
-        const imageWidth = preview.width || chartCanvas.width || 1725;
-        const imageHeight = preview.height || chartCanvas.height || 2367;
-        const scale = Math.min(usableWidth / imageWidth, usableHeight / imageHeight);
-        const renderWidth = imageWidth * scale;
-        const renderHeight = imageHeight * scale;
-
-        pdf.setFontSize(13);
-        pdf.text(preview.label, margin, 10);
-        pdf.addImage(preview.dataUrl, 'PNG', margin, 14, renderWidth, renderHeight, undefined, 'FAST');
-      });
-
       return pdf.output('blob');
     }
 
@@ -5928,9 +5924,7 @@
       const patientId = patientIdInput.value.trim().toUpperCase() || 'UNKNOWN';
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
       const fileName = `${patientId}-growth-charts-${timestamp}.pdf`;
-      const pdfBlob = generatedPdfBase64
-        ? decodeBase64ToBlob(generatedPdfBase64, 'application/pdf')
-        : buildPdfBlobFromPreviewPages();
+      const pdfBlob = buildPdfBlobFromPreviewPages();
       const downloadUrl = URL.createObjectURL(pdfBlob);
       const downloadLink = document.createElement('a');
       downloadLink.href = downloadUrl;
@@ -5963,6 +5957,42 @@
     }
     if (recordModalBackdrop) {
       recordModalBackdrop.addEventListener('click', async (event) => {
+        if (event.target.closest('[data-close-record]')) { closeRecordDateModal(); return; }
+        const saveNew = event.target.closest('[data-save-new-vitals]');
+        if (saveNew) {
+          const status = document.getElementById('new-vitals-status');
+          const date = document.getElementById('new-vitals-date').value;
+          const patientId = patientIdInput.value.trim().toUpperCase();
+          const values = [...recordModal.querySelectorAll('[data-new-vital]')];
+          if (!date || date > formatDateInputValue() || !patientId || !db ||
+              !values.some(input => input.value !== '') || values.some(input => !input.checkValidity())) {
+            status.textContent = 'Select a valid past or current date and enter at least one valid vital.';
+            return;
+          }
+          saveNew.disabled = true;
+          try {
+            const snapshot = await getDoc(doc(db, FIREBASE_COLLECTIONS.patients, patientId));
+            const history = Array.isArray(snapshot.data()?.measurementHistory) ? snapshot.data().measurementHistory : [];
+            const entry = createDraftMeasurementEntry(date);
+            delete entry._draftKey;
+            entry.episodeId = buildConsultationEpisodeId(patientId, new Date(entry.measuredAt));
+            const existing = history.find(item => item.episodeId === entry.episodeId);
+            if (existing) Object.assign(entry, existing);
+            values.forEach(input => { if (input.value !== '') setMeasurementMetricValue(entry, input.dataset.newVital, input.value); });
+            const next = normalizeGrowthHistory([entry, ...history.filter(item => item.episodeId !== entry.episodeId)]);
+            await setDoc(doc(db, FIREBASE_COLLECTIONS.patients, patientId), {
+              measurementHistory: next, lastMeasurementRecord: next[0], updatedAt: serverTimestamp()
+            }, { merge: true });
+            setPatientGrowthHistory(next);
+            renderRecordModalContent();
+            document.getElementById('new-vitals-status').textContent = 'Dated vitals saved.';
+            refreshGeneratedChartsIfPresent();
+          } catch (error) {
+            status.textContent = 'Unable to save: ' + error.message;
+            saveNew.disabled = false;
+          }
+          return;
+        }
         const scrollButton = event.target.closest('[data-record-scroll]');
         if (scrollButton) {
           const gridWrap = recordModal?.querySelector('.record-grid-wrap');

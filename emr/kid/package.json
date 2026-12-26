@@ -19,6 +19,7 @@
   "dependencies": {
     "firebase": "^12.13.0",
     "firebase-admin": "^13.10.0",
+    "html2canvas": "1.4.1",
     "jspdf": "^3.0.3",
     "pdfjs-dist": "^5.6.205"
   }

@@ -741,7 +741,7 @@
 
     .mini-chart-grid {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(var(--chart-columns, 3), minmax(0, 1fr));
       gap: 4px;
       margin-top: 8px;
       align-items: start;
@@ -797,11 +797,13 @@
     }
 
     .footer-address {
-      max-width: 300px;
-      text-align: right;
+      max-width: 45%;
+      text-align: left;
       font-size: calc(var(--rx-fs-chrome) * 0.643);
       line-height: 1.18;
     }
+
+    .rx-footer.is-footer-right .footer-address { text-align: right; }
 
     .signature-line {
       width: 160px;
@@ -1569,8 +1571,8 @@
   </div>
 
   <script type="module">
-    import html2canvas from 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/+esm';
-    import { jsPDF } from 'https://cdn.jsdelivr.net/npm/jspdf@3.0.3/+esm';
+    import html2canvas from 'html2canvas';
+    import { jsPDF } from 'jspdf';
     import { arrayUnion, collection, doc, getDoc, getDocs, increment, query, serverTimestamp, setDoc, where, writeBatch } from 'https://www.gstatic.com/firebasejs/12.7.0/firebase-firestore.js';
     import { getDownloadURL, getMetadata, ref, uploadBytes } from 'https://www.gstatic.com/firebasejs/12.7.0/firebase-storage.js';
     import { db, storage } from './lib/firebase-init.js';
@@ -3178,12 +3180,10 @@
 
     function renderMiniCharts(record) {
       const pages = record?.chartPages || [];
-      if (!pages.length) {
-        return '<p class="empty-note">Growth chart preview is not available. Generate charts again, then continue to prescription.</p>';
-      }
+      if (!pages.length) return '';
 
       return `
-        <div class="mini-chart-grid">
+        <div class="mini-chart-grid" style="--chart-columns:${pages.length >= 4 ? 2 : Math.max(1, pages.length)}">
           ${pages.slice(0, 4).map((page, index) => `
             <div class="mini-chart-card">
               <strong>${escapeHtml(chartTitle(page.label))}</strong>
@@ -3820,21 +3820,19 @@
         // sheet's CSS does. Dividing by the number of charts instead meant a
         // single chart stretched to the full page width - about half a page
         // tall - and pushed the footer onto a second sheet.
-        const CHART_COLUMNS = 4;
+        const CHART_COLUMNS = chartPages.length >= 4 ? 2 : chartPages.length;
         const chartWidth = (contentWidth - gap * (CHART_COLUMNS - 1)) / CHART_COLUMNS;
         const chartHeight = chartWidth / 1.38;
-        const blockHeight = chartHeight + lh(SIZE.chartCaption) + 2;
+        const rowHeight = chartHeight + lh(SIZE.chartCaption) + 2;
+        const blockHeight = rowHeight * Math.ceil(chartPages.length / CHART_COLUMNS);
         ensureSpace(blockHeight);
-
         chartPages.forEach((page, index) => {
-          const x = left + index * (chartWidth + gap);
+          const x = left + (index % CHART_COLUMNS) * (chartWidth + gap);
+          const rowY = y + Math.floor(index / CHART_COLUMNS) * rowHeight;
           setFont(SIZE.chartCaption, 'bold');
-          pdf.text(chartTitle(page.label), x + chartWidth / 2, y + SIZE.chartCaption * PT_TO_MM, { align: 'center' });
-          try {
-            pdf.addImage(page.miniDataUrl || page.dataUrl, 'PNG', x, y + lh(SIZE.chartCaption), chartWidth, chartHeight, undefined, 'FAST');
-          } catch (error) {
-            console.warn('Unable to place growth chart in PDF: ' + error.message);
-          }
+          pdf.text(chartTitle(page.label), x + chartWidth / 2, rowY + SIZE.chartCaption * PT_TO_MM, { align: 'center' });
+          try { pdf.addImage(page.miniDataUrl || page.dataUrl, 'PNG', x, rowY + lh(SIZE.chartCaption), chartWidth, chartHeight, undefined, 'FAST'); }
+          catch (error) { console.warn('Unable to place growth chart in PDF:', error); }
         });
         y += blockHeight;
       }
@@ -3871,7 +3869,8 @@
       drawParagraph(branding.doctorDetails, left, SIZE.footer, 'normal', contentWidth * 0.5);
       const footerRightBottom = y;
       y = footerTextTop + (SIZE.footer - SIZE.footerAddress) * PT_TO_MM;
-      drawParagraph(branding.footerText, rightEdge, SIZE.footerAddress, 'normal', contentWidth * 0.45, 'right');
+      const footerRight = layout.prescriptionFooterAlignment === 'right';
+      drawParagraph(branding.footerText, footerRight ? rightEdge : rightEdge - contentWidth * 0.45, SIZE.footerAddress, 'normal', contentWidth * 0.45, footerRight ? 'right' : undefined);
       y = Math.max(footerRightBottom, y);
 
       return pdf;
@@ -3928,10 +3927,16 @@
       // because the history list shows a preview image of the sheet.
       const embeddedFont = await loadPdfEmbeddedFont(normalizePrescriptionLayout(branding).prescriptionFontFamily);
       const pdf = buildVectorPdf({ draft, chartRecord, branding, patientId, forceHeader, embeddedFont });
-      const sheetCanvas = await renderPrescriptionSheetCanvas({ forceHeader });
-      // 0.85 is indistinguishable at thumbnail size and roughly a quarter
-      // smaller than 0.95, which made the history list slow on tablets.
-      const previewBlob = await canvasToBlob(sheetCanvas, 'image/jpeg', 0.85);
+      // Thumbnail generation is optional and must never block printing or saving.
+      let previewBlob = null;
+      if (options.includePreview) {
+        try {
+          previewBlob = await Promise.race([
+            renderPrescriptionSheetCanvas({ forceHeader }).then(canvas => canvasToBlob(canvas, 'image/jpeg', 0.85)),
+            new Promise(resolve => setTimeout(() => resolve(null), 4000))
+          ]);
+        } catch (error) { console.warn('Preview thumbnail unavailable:', error); }
+      }
 
       return {
         pdf,
@@ -4683,34 +4688,10 @@
     window.addEventListener('beforeprint', preparePrescriptionPrintSheet);
     window.addEventListener('afterprint', () => document.getElementById('prescription-print-root')?.remove());
 
-    printPdfBtn.addEventListener('click', async () => {
-      const printWindow = window.open('', '_blank');
-      if (!printWindow) {
-        preparePrescriptionPrintSheet();
-        window.print();
-        return;
-      }
-      printWindow.document.title = 'Preparing prescription';
-      printWindow.document.body.textContent = 'Preparing prescription PDF...';
-      printPdfBtn.disabled = true;
-      printPdfBtn.textContent = 'Preparing PDF...';
-      try {
-        const { pdf } = await buildPdf();
-        const url = URL.createObjectURL(pdf.output('blob'));
-        printWindow.location.replace(url);
-        window.setTimeout(() => {
-          try { printWindow.focus(); printWindow.print(); } catch (error) {
-            console.warn('Use the PDF viewer print button to print the prescription.', error);
-          }
-        }, 1500);
-        window.setTimeout(() => URL.revokeObjectURL(url), 300000);
-      } catch (error) {
-        printWindow.close();
-        setPreviewStatus('Unable to prepare the print PDF: ' + error.message);
-      } finally {
-        printPdfBtn.disabled = false;
-        printPdfBtn.textContent = 'Print';
-      }
+    printPdfBtn.addEventListener('click', () => {
+      // Browser printing uses the selected font and margins without waiting for PDF uploads or canvas capture.
+      preparePrescriptionPrintSheet();
+      window.print();
     });
 
     whatsappBtn.addEventListener('click', async () => {
