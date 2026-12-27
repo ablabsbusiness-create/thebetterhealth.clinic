@@ -1440,8 +1440,35 @@
       body.print-with-header #prescription-print-root .rx-sheet-header { display: grid !important; }
       #prescription-print-root .patient-band { grid-template-columns: 1.2fr 1fr 0.9fr !important; }
       html body #prescription-print-root .mini-chart-grid {
-        display: grid !important;
-        grid-template-columns: repeat(var(--chart-columns, 3), minmax(0, 1fr)) !important;
+        /* Print engines can paginate a grid using the image's intrinsic size.
+           Use bounded inline blocks so a single chart stays compact on iPad. */
+        display: block !important;
+        width: 100% !important;
+        font-size: 0 !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      html body #prescription-print-root .mini-chart-card {
+        display: inline-block !important;
+        box-sizing: border-box !important;
+        width: 58mm !important;
+        max-width: 33.333% !important;
+        padding: 0 1mm 1mm !important;
+        vertical-align: top !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      html body #prescription-print-root .mini-chart-grid[style*="--chart-columns:2"] .mini-chart-card {
+        max-width: 50% !important;
+      }
+      html body #prescription-print-root .mini-chart-card img {
+        display: block !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        height: 40mm !important;
+        max-height: 40mm !important;
+        aspect-ratio: auto !important;
+        object-fit: contain !important;
       }
       #prescription-print-root .medicine-table-wrap { overflow: visible !important; }
       #prescription-print-root .medicine-table { min-width: 0 !important; width: 100% !important; }
@@ -3833,12 +3860,9 @@
         .filter((page) => page && (page.miniDataUrl || page.dataUrl));
       if (chartPages.length) {
         const gap = 2;
-        // Always lay the charts out on a four-column grid, exactly as the
-        // sheet's CSS does. Dividing by the number of charts instead meant a
-        // single chart stretched to the full page width - about half a page
-        // tall - and pushed the footer onto a second sheet.
+        // Match the compact print layout, including when there is only one chart.
         const CHART_COLUMNS = chartPages.length >= 4 ? 2 : chartPages.length;
-        const chartWidth = (contentWidth - gap * (CHART_COLUMNS - 1)) / CHART_COLUMNS;
+        const chartWidth = Math.min(58, (contentWidth - gap * (CHART_COLUMNS - 1)) / CHART_COLUMNS);
         const chartHeight = chartWidth / 1.38;
         const rowHeight = chartHeight + lh(SIZE.chartCaption) + 2;
         const blockHeight = rowHeight * Math.ceil(chartPages.length / CHART_COLUMNS);
