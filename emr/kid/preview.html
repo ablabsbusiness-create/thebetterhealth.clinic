@@ -538,7 +538,7 @@
          (allergy, symptoms, diagnosis, the patient band) on exactly the chosen
          point size. Every other ratio below is unchanged, so the size hierarchy
          across the sheet stays as designed. */
-      --rx-fs: calc(var(--rx-font-size, 8px) * 1.6964);
+      --rx-fs: calc(var(--rx-font-size, 8pt) * 1.2723);
       /* The letterhead - clinic name, address, doctor block, footer - does not
          follow the Font Size setting. That setting is there to make the clinical
          content readable, and letting it drag the branding along blew the clinic
@@ -1614,6 +1614,32 @@
     </div>
   </div>
 
+  <script>
+    (() => {
+      function preparePrescriptionPrintSheet() {
+        const sheet = document.getElementById('rx-sheet');
+        if (!sheet) return false;
+        let root = document.getElementById('prescription-print-root');
+        if (!root) {
+          root = document.createElement('div');
+          root.id = 'prescription-print-root';
+          root.setAttribute('aria-hidden', 'true');
+          document.body.appendChild(root);
+        }
+        const copy = sheet.cloneNode(true);
+        copy.removeAttribute('id');
+        copy.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
+        root.replaceChildren(copy);
+        return true;
+      }
+      window.addEventListener('beforeprint', preparePrescriptionPrintSheet);
+      window.addEventListener('afterprint', () => document.getElementById('prescription-print-root')?.remove());
+      document.getElementById('print-pdf-btn')?.addEventListener('click', () => {
+        if (preparePrescriptionPrintSheet()) window.print();
+      });
+    })();
+  </script>
+
   <script type="module">
     import html2canvas from 'html2canvas';
     import { jsPDF } from 'jspdf';
@@ -1979,7 +2005,7 @@
     function applyPrescriptionLayoutStyles(settings = getPrescriptionBranding()) {
       const layout = normalizePrescriptionLayout(settings);
       rxSheet.style.setProperty('--rx-font-family', getPrescriptionFontStack(layout.prescriptionFontFamily));
-      rxSheet.style.setProperty('--rx-font-size', `${layout.prescriptionFontSize}px`);
+      rxSheet.style.setProperty('--rx-font-size', `${layout.prescriptionFontSize}pt`);
       rxSheet.style.setProperty('--rx-margin-top', `${layout.prescriptionMarginsCm.top}cm`);
       rxSheet.style.setProperty('--rx-margin-bottom', `${layout.prescriptionMarginsCm.bottom}cm`);
       rxSheet.style.setProperty('--rx-margin-left', `${layout.prescriptionMarginsCm.left}cm`);
@@ -2028,7 +2054,18 @@
     }
 
     async function loadPrescriptionBranding() {
-      const cachedBranding = cachePrescriptionBranding(readJson(PRESCRIPTION_BRANDING_STORAGE_KEY, {}));
+      const cachedBranding = getPrescriptionBranding();
+      const previewParams = new URLSearchParams(window.location.search);
+      if (previewParams.has('settingsPreview')) {
+        try {
+          const layout = JSON.parse(decodeURIComponent(window.location.hash.slice(1)) || '{}');
+          activePrescriptionBranding = { ...cachedBranding, ...normalizePrescriptionLayout(layout) };
+        } catch (error) {
+          activePrescriptionBranding = cachedBranding;
+        }
+        return activePrescriptionBranding;
+      }
+      cachePrescriptionBranding(cachedBranding);
       // Opened from Settings' "Preview RX": show the choices the doctor is
       // trying out. Reading the cloud here replaced them with the saved
       // values, so every font looked like whatever was last saved.
@@ -3239,8 +3276,13 @@
     }
 
     function buildPreviewHtml() {
-      const draft = getActivePrescriptionDraft();
-      const chartRecord = getCurrentChartRecord();
+      const settingsPreview = new URLSearchParams(window.location.search).has('settingsPreview');
+      const draft = settingsPreview
+        ? { sections: { Symptoms: ['Sample symptom'], Diagnosis: ['Sample diagnosis'] } }
+        : getActivePrescriptionDraft();
+      const chartRecord = settingsPreview
+        ? { childName: 'Sample patient', patientName: 'Sample patient', patientId: 'PREVIEW' }
+        : getCurrentChartRecord();
       const sections = draft?.sections || {};
       const sectionDetails = draft?.sectionDetails || {};
       const branding = getPrescriptionBranding();
@@ -4711,30 +4753,6 @@
       }
     });
 
-    function preparePrescriptionPrintSheet() {
-      let root = document.getElementById('prescription-print-root');
-      if (!root) {
-        root = document.createElement('div');
-        root.id = 'prescription-print-root';
-        root.setAttribute('aria-hidden', 'true');
-        document.body.appendChild(root);
-      }
-      const copy = rxSheet.cloneNode(true);
-      copy.removeAttribute('id');
-      copy.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
-      root.replaceChildren(copy);
-      applyPrintPageRule(normalizePrescriptionLayout(getPrescriptionBranding()));
-    }
-
-    window.addEventListener('beforeprint', preparePrescriptionPrintSheet);
-    window.addEventListener('afterprint', () => document.getElementById('prescription-print-root')?.remove());
-
-    printPdfBtn.addEventListener('click', () => {
-      // Browser printing uses the selected font and margins without waiting for PDF uploads or canvas capture.
-      preparePrescriptionPrintSheet();
-      window.print();
-    });
-
     whatsappBtn.addEventListener('click', async () => {
       whatsappBtn.disabled = true;
       whatsappBtn.textContent = 'Opening...';
@@ -4791,6 +4809,11 @@
     async function initializePreview() {
       setPreviewStatus('Preparing preview...');
       await loadPrescriptionBranding();
+      if (new URLSearchParams(window.location.search).has('settingsPreview')) {
+        buildPreviewHtml();
+        setPreviewStatus('Settings preview');
+        return;
+      }
       await loadPatientRecordForPreview(getPatientIdFromUrl());
       const activeRecord = getActiveChartRecord();
       preparedChartRecord = await rebuildChartPages(activeRecord);

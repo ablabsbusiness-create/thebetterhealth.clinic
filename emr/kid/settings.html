@@ -67,7 +67,7 @@
   </script><script type="module" src="./auth-guard.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Poppins:wght@400;500;600;700&family=Lato:wght@400;700&family=Roboto:wght@400;500;700&family=Open+Sans:wght@400;600;700&family=Merriweather:wght@400;700&display=swap" rel="stylesheet">
   <style>
     :root {
       --bg: #eef4ef;
@@ -685,6 +685,22 @@
       background-size: 18px 18px;
     }
 
+    .rx-type-sample {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px;
+      background: #fff;
+      color: var(--ink);
+    }
+
+    .rx-type-sample span { font-size: 13px; color: var(--muted); }
+    .rx-type-sample p { margin: 6px 0 0; overflow-wrap: anywhere; line-height: 1.35; }
+    .prescription-ui-select:focus-visible,
+    .prescription-ui-segment button:focus-visible {
+      outline: 2px solid var(--brand);
+      outline-offset: 2px;
+    }
+
     .prescription-ui-segment {
       display: inline-grid;
       grid-template-columns: repeat(2, minmax(110px, 1fr));
@@ -703,7 +719,7 @@
       color: var(--ink);
       font: inherit;
       font-weight: 700;
-      cursor: default;
+      cursor: pointer;
     }
 
     .prescription-ui-segment button:last-child {
@@ -1236,7 +1252,7 @@
             <div class="setting-card-title">
               <div>
                 <strong>Prescription Settings</strong>
-                <div class="setting-copy">Layout controls shown as a visual settings panel.</div>
+                <div class="setting-copy">Set the typography and margins used by the prescription preview and printout.</div>
               </div>
             </div>
           </div>
@@ -1267,7 +1283,7 @@
               </div>
 
               <div class="prescription-ui-field">
-                <label for="rx-ui-font-size">Font Size</label>
+                <label for="rx-ui-font-size">Font Size (pt)</label>
                 <select id="rx-ui-font-size" class="prescription-ui-select">
                   <option value="8">8 pt</option>
                   <option value="9">9 pt</option>
@@ -1282,6 +1298,11 @@
                   <option value="25">25 pt</option>
                 </select>
               </div>
+            </div>
+
+            <div class="rx-type-sample" aria-live="polite">
+              <span>Typography sample</span>
+              <p id="rx-type-sample">Prescription · Clinical notes</p>
             </div>
 
             <div class="prescription-ui-field">
@@ -1321,6 +1342,7 @@
               </label>
             </div>
 
+            <div id="rx-layout-status" role="status" class="setting-copy">Save settings to apply them to new prescriptions.</div>
             <div class="prescription-ui-actions">
               <button id="preview-rx-settings-btn" class="prescription-preview-btn" type="button">Preview RX</button>
               <button id="save-rx-layout-btn" class="prescription-save-btn" type="button">Save Settings</button>
@@ -1604,6 +1626,7 @@
       if (rxLanguageSelect) rxLanguageSelect.value = layout.prescriptionLanguage;
       if (rxFontFamilySelect) rxFontFamilySelect.value = layout.prescriptionFontFamily;
       if (rxFontSizeSelect) rxFontSizeSelect.value = String(layout.prescriptionFontSize);
+      updateTypographySample();
       setFooterAlignmentControl(layout.prescriptionFooterAlignment);
       setFrequencyFormatControl(layout.prescriptionFrequencyFormat);
       Object.entries(layout.prescriptionMarginsCm).forEach(([key, value]) => {
@@ -1744,6 +1767,8 @@
       ]);
     }
 
+    let layoutEdited = false;
+
     async function loadBrandingSettings() {
       const cachedSettings = readBrandingSettings();
       populateBrandingForm(cachedSettings);
@@ -1768,6 +1793,8 @@
           }
           return cachedSettings;
         }
+
+        if (layoutEdited) return readBrandingSettings();
 
         const firestoreSettings = cacheBrandingSettings({
           ...snapshot.data(),
@@ -1968,6 +1995,23 @@
       });
     }
 
+    const typographySample = document.getElementById('rx-type-sample');
+    function updateTypographySample() {
+      if (!typographySample || !rxFontFamilySelect || !rxFontSizeSelect) return;
+      const family = rxFontFamilySelect.value;
+      if (!PRESCRIPTION_FONT_FAMILIES.includes(family)) return;
+      typographySample.style.fontFamily = '"' + family + '", ' + (['Georgia', 'Times New Roman', 'Merriweather'].includes(family) ? 'serif' : 'sans-serif');
+      typographySample.style.fontSize = rxFontSizeSelect.value + 'pt';
+    }
+    const layoutForm = document.querySelector('.prescription-ui-form');
+    layoutForm?.addEventListener('input', () => { layoutEdited = true; });
+    layoutForm?.addEventListener('change', () => { layoutEdited = true; });
+    layoutForm?.addEventListener('click', (event) => {
+      if (event.target.closest('[data-footer-align], [data-frequency-format]')) layoutEdited = true;
+    });
+    rxFontFamilySelect?.addEventListener('change', updateTypographySample);
+    rxFontSizeSelect?.addEventListener('change', updateTypographySample);
+    updateTypographySample();
     loadBrandingSettings();
 
     if (signatureFileInput) {
@@ -2032,10 +2076,10 @@
 
     if (previewRxSettingsBtn) {
       previewRxSettingsBtn.addEventListener('click', () => {
-        cacheBrandingSettings(collectBrandingForm());
-        // settingsPreview tells the preview to draw these unsaved choices
-        // instead of reloading the saved ones from the cloud.
-        window.open('/emr/kid/preview?settingsPreview=1', '_blank', 'noopener,noreferrer');
+        const url = new URL('/emr/kid/preview', window.location.origin);
+        url.searchParams.set('settingsPreview', '1');
+        url.hash = encodeURIComponent(JSON.stringify(collectPrescriptionLayoutForm()));
+        window.open(url.toString(), '_blank', 'noopener,noreferrer');
       });
     }
 
@@ -2044,10 +2088,14 @@
         saveRxLayoutBtn.disabled = true;
         try {
           await saveBrandingSettings('Prescription settings saved.');
+          const status = document.getElementById('rx-layout-status');
+          if (status) status.textContent = 'Prescription settings saved.';
         } catch (error) {
           if (brandingSettingStatus) {
             brandingSettingStatus.textContent = `Saved locally, but Cloud save failed: ${error.message}`;
           }
+          const status = document.getElementById('rx-layout-status');
+          if (status) status.textContent = `Saved locally. Cloud save failed: ${error.message}`;
         } finally {
           saveRxLayoutBtn.disabled = false;
         }

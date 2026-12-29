@@ -528,7 +528,7 @@
 
     .clinic-title {
       margin: 0;
-      font-size: 15px;
+      font-size: calc(15px * var(--rx-type-scale, 1));
       line-height: 1.1;
       color: #111827;
       font-weight: 800;
@@ -538,20 +538,20 @@
       margin: 6px 0 0;
       max-width: 310px;
       color: #111827;
-      font-size: 10.5px;
+      font-size: calc(10.5px * var(--rx-type-scale, 1));
       line-height: 1.18;
     }
 
     .doctor-block {
       text-align: right;
-      font-size: 10.5px;
+      font-size: calc(10.5px * var(--rx-type-scale, 1));
       line-height: 1.18;
     }
 
     .doctor-block strong {
       display: block;
       margin-bottom: 2px;
-      font-size: 11px;
+      font-size: calc(11px * var(--rx-type-scale, 1));
     }
 
     .patient-band {
@@ -561,7 +561,7 @@
       margin: 12px 0 10px;
       padding: 7px 8px;
       border: 1px solid #e5e7eb;
-      font-size: 11px;
+      font-size: calc(11px * var(--rx-type-scale, 1));
       line-height: 1.24;
     }
 
@@ -572,7 +572,7 @@
 
     .text-row {
       margin: 3px 0;
-      font-size: 11px;
+      font-size: calc(11px * var(--rx-type-scale, 1));
       line-height: 1.2;
     }
 
@@ -586,7 +586,7 @@
       margin: 10px 0 8px;
       border-collapse: collapse;
       border: 1px solid #4b5563;
-      font-size: 10.5px;
+      font-size: calc(10.5px * var(--rx-type-scale, 1));
     }
 
     .medicine-table-wrap {
@@ -610,7 +610,7 @@
     .medicine-table th {
       background: #e5e7eb;
       color: #111827;
-      font-size: 10.5px;
+      font-size: calc(10.5px * var(--rx-type-scale, 1));
       font-weight: 800;
     }
 
@@ -622,7 +622,7 @@
     .medicine-table .medicine-sub {
       display: block;
       margin-top: 1px;
-      font-size: 8px;
+      font-size: calc(8px * var(--rx-type-scale, 1));
       font-style: italic;
       font-weight: 500;
       letter-spacing: 0.02em;
@@ -632,7 +632,7 @@
     .medicine-table .medicine-composition {
       display: block;
       margin-top: 1px;
-      font-size: 8.5px;
+      font-size: calc(8.5px * var(--rx-type-scale, 1));
       font-style: normal;
       font-weight: 600;
       letter-spacing: 0;
@@ -641,14 +641,14 @@
 
     .instructions-block {
       margin-top: 6px;
-      font-size: 10.5px;
+      font-size: calc(10.5px * var(--rx-type-scale, 1));
       line-height: 1.22;
     }
 
     .instructions-block strong {
       display: inline;
       margin: 0 4px 0 0;
-      font-size: 11px;
+      font-size: calc(11px * var(--rx-type-scale, 1));
     }
 
     .instructions-block p {
@@ -680,7 +680,7 @@
     .mini-chart-card strong {
       display: block;
       margin-bottom: 2px;
-      font-size: 9.5px;
+      font-size: calc(9.5px * var(--rx-type-scale, 1));
       font-weight: 700;
       color: #27352c;
     }
@@ -703,7 +703,7 @@
       gap: 18px;
       margin-top: auto;
       padding-top: 10px;
-      font-size: 10px;
+      font-size: calc(10px * var(--rx-type-scale, 1));
       line-height: 1.15;
     }
 
@@ -720,7 +720,7 @@
     .footer-address {
       max-width: 300px;
       text-align: right;
-      font-size: 9px;
+      font-size: calc(9px * var(--rx-type-scale, 1));
       line-height: 1.18;
     }
 
@@ -743,7 +743,7 @@
     .empty-note {
       margin: 0;
       color: var(--muted);
-      font-size: 13px;
+      font-size: calc(13px * var(--rx-type-scale, 1));
       line-height: 1.5;
     }
 
@@ -884,7 +884,7 @@
       .rx-sheet {
         min-height: auto;
         padding: 22px 16px;
-        font-size: 14px;
+        font-size: calc(14px * var(--rx-type-scale, 1));
       }
 
       .patient-band,
@@ -1020,6 +1020,32 @@
       </div>
     </section>
   </div>
+
+  <script>
+    (() => {
+      function preparePrint() {
+        const withoutHeader = document.getElementById('print-mode-without-header')?.getAttribute('aria-pressed') === 'true';
+        let gap = 0;
+        try {
+          const settings = JSON.parse(localStorage.getItem('clinics:lungs:prescriptionBrandingSettings') || '{}');
+          const raw = settings.printHeaderGapCm ?? localStorage.getItem('clinics:lungs:previewPrintHeaderGapCm');
+          const parsed = Number.parseFloat(raw);
+          if (Number.isFinite(parsed)) gap = Math.max(0, Math.min(10, parsed));
+        } catch (error) {}
+        document.documentElement.style.setProperty('--print-header-gap', gap + 'cm');
+        document.body.classList.toggle('print-with-header', !withoutHeader);
+      }
+      window.addEventListener('beforeprint', preparePrint);
+      window.addEventListener('afterprint', () => {
+        document.body.classList.remove('print-with-header');
+        document.documentElement.style.setProperty('--print-header-gap', '0cm');
+      });
+      document.getElementById('print-btn')?.addEventListener('click', () => {
+        preparePrint();
+        window.print();
+      });
+    })();
+  </script>
 
   <script type="module">
     import html2canvas from 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/+esm';
@@ -1224,6 +1250,7 @@
       pageRule.textContent = '@page { size: A4 portrait; margin: ' + m.top + 'cm ' + m.right + 'cm ' + m.bottom + 'cm ' + m.left + 'cm; }';
       rxSheet.style.setProperty('--rx-font-family', getPrescriptionFontStack(layout.prescriptionFontFamily));
       rxSheet.style.setProperty('--rx-font-size', `${layout.prescriptionFontSize}pt`);
+      rxSheet.style.setProperty('--rx-type-scale', String(layout.prescriptionFontSize / 14));
       rxSheet.style.setProperty('--rx-margin-top', `${layout.prescriptionMarginsCm.top}cm`);
       rxSheet.style.setProperty('--rx-margin-bottom', `${layout.prescriptionMarginsCm.bottom}cm`);
       rxSheet.style.setProperty('--rx-margin-left', `${layout.prescriptionMarginsCm.left}cm`);
@@ -1254,8 +1281,19 @@
     }
 
     async function loadPrescriptionBranding() {
-      const cachedBranding = cachePrescriptionBranding(readJson(PRESCRIPTION_BRANDING_STORAGE_KEY, {}));
-      if (!db) {
+      const cachedBranding = getPrescriptionBranding();
+      const previewParams = new URLSearchParams(window.location.search);
+      if (previewParams.has('settingsPreview')) {
+        try {
+          const layout = JSON.parse(decodeURIComponent(window.location.hash.slice(1)) || '{}');
+          activePrescriptionBranding = { ...cachedBranding, ...normalizePrescriptionLayout(layout) };
+        } catch (error) {
+          activePrescriptionBranding = cachedBranding;
+        }
+        return activePrescriptionBranding;
+      }
+      cachePrescriptionBranding(cachedBranding);
+      if (!db || new URLSearchParams(window.location.search).has('settingsPreview')) {
         return cachedBranding;
       }
 
@@ -1878,8 +1916,13 @@
     }
 
     function buildPreviewHtml() {
-      const draft = getActivePrescriptionDraft();
-      const chartRecord = getCurrentChartRecord();
+      const settingsPreview = new URLSearchParams(window.location.search).has('settingsPreview');
+      const draft = settingsPreview
+        ? { sections: { Symptoms: ['Sample symptom'], Diagnosis: ['Sample diagnosis'] } }
+        : getActivePrescriptionDraft();
+      const chartRecord = settingsPreview
+        ? { childName: 'Sample patient', patientName: 'Sample patient', patientId: 'PREVIEW' }
+        : getCurrentChartRecord();
       const sections = draft?.sections || {};
       const sectionDetails = draft?.sectionDetails || {};
       const medicineRows = getMedicineRows(draft);
@@ -2384,6 +2427,11 @@
     async function initializePreview() {
       setPreviewStatus('Preparing preview...');
       await loadPrescriptionBranding();
+      if (new URLSearchParams(window.location.search).has('settingsPreview')) {
+        buildPreviewHtml();
+        setPreviewStatus('Settings preview');
+        return;
+      }
       const activeRecord = getActiveChartRecord();
       preparedChartRecord = await rebuildChartPages(activeRecord);
       persistPreparedChartRecord(preparedChartRecord);
@@ -2445,18 +2493,6 @@
       printModeWithoutHeaderBtn.setAttribute('aria-pressed', String(!printWithHeaderEnabled));
     }
 
-    function printPreview() {
-      const safeGap = getSavedPrintGapCm();
-      document.documentElement.style.setProperty('--print-header-gap', `${safeGap}cm`);
-      document.body.classList.toggle('print-with-header', printWithHeaderEnabled);
-      window.print();
-    }
-
-    window.addEventListener('afterprint', () => {
-      document.body.classList.remove('print-with-header');
-      document.documentElement.style.setProperty('--print-header-gap', '0cm');
-    });
-
     printModeWithHeaderBtn.addEventListener('click', () => {
       localStorage.setItem(PRINT_HEADER_MODE_STORAGE_KEY, 'true');
       applySavedPreviewSettings(true);
@@ -2467,7 +2503,6 @@
       applySavedPreviewSettings(true);
     });
 
-    printBtn.addEventListener('click', printPreview);
     applySavedPreviewSettings(false);
     window.addEventListener('storage', (event) => {
       if (event.key === PRINT_HEADER_MODE_STORAGE_KEY || event.key === PRINT_HEADER_GAP_STORAGE_KEY) {
