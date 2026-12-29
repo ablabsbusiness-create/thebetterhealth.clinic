@@ -280,15 +280,25 @@
     }
     .sheet-header h1 { margin: 0 0 4px; font-size: 18px; color: var(--brand-strong); }
     .sheet-header p, .sheet-meta { margin: 0; color: var(--muted); font-size: 12px; }
+    .chart-sheet { font-family: Arial, sans-serif; }
     .patient-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 6px 12px;
-      padding: 8px;
       border: 1px solid var(--line);
       background: #fbfdfb;
     }
-    .patient-item { display: grid; gap: 2px; font-size: 12px; overflow-wrap: anywhere; }
+    .patient-item {
+      display: grid;
+      align-content: start;
+      gap: 2px;
+      padding: 7px 9px;
+      font-size: 12px;
+      overflow-wrap: anywhere;
+      border-right: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+    }
+    .patient-item:nth-child(3n) { border-right: 0; }
+    .patient-item:nth-last-child(-n+3) { border-bottom: 0; }
     .patient-item span { color: var(--muted); font-size: 10px; font-weight: 700; text-transform: uppercase; }
     .chart-grid {
       display: grid;
@@ -299,8 +309,39 @@
       gap: 8px 12px;
     }
     .chart-grid.single { grid-template-columns: minmax(0, 1fr); }
-    .chart-panel { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-    .chart-title { margin: 0 0 3px; font-size: 13px; font-weight: 700; color: var(--ink); }
+    .chart-panel {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      min-width: 0;
+      padding: 6px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+    }
+    .chart-title {
+      margin: 0 0 4px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid var(--line);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .chart-export-host { position: fixed; left: -100000px; top: 0; pointer-events: none; }
+    .chart-sheet.export-sheet {
+      width: 1050px;
+      height: 742px;
+      aspect-ratio: auto;
+      padding: 20px;
+      gap: 10px;
+      box-shadow: none;
+    }
+    .export-sheet .patient-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .export-sheet .patient-item:nth-child(n) { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .export-sheet .patient-item:nth-child(3n) { border-right: 0; }
+    .export-sheet .patient-item:nth-last-child(-n+3) { border-bottom: 0; }
+    .export-sheet .chart-grid { grid-template-rows: repeat(var(--chart-rows), minmax(0, 1fr)); }
+    .export-sheet .chart-image-wrap { position: relative; }
+    .export-sheet .chart-image { position: absolute; height: 100%; }
     .chart-image-wrap { flex: 1; min-height: 0; position: relative; }
     .chart-image { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
     .sheet-footer {
@@ -365,6 +406,9 @@
       .document-stage { padding: 4px; }
       .chart-sheet { padding: 8px; gap: 6px; aspect-ratio: auto; }
       .patient-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .patient-item:nth-child(n) { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+      .patient-item:nth-child(2n) { border-right: 0; }
+      .patient-item:nth-last-child(-n+2) { border-bottom: 0; }
       .chart-grid { grid-template-rows: none; grid-auto-rows: auto; }
       .chart-image-wrap { position: static; }
       .chart-image { position: static; height: auto; }
@@ -556,55 +600,21 @@
     }
 
     async function buildPdf() {
-      const { jsPDF } = await import('https://cdn.jsdelivr.net/npm/jspdf@3.0.3/+esm');
-      const pages = (previewRecord?.pages || []).filter(page => page?.dataUrl);
-      const patient = previewRecord?.patient || {};
-      const vitals = (previewRecord?.vitals || []).join('   ');
-      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-      const margin = 8;
-      const width = 281;
-      pdf.setTextColor(22, 101, 52);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(13);
-      pdf.text('The Better Health Clinic', margin, 12);
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(9);
-      pdf.setTextColor(80, 95, 87);
-      pdf.text('Growth Monitoring Portal', margin, 17);
-      pdf.text(String(previewRecord.generatedAt || ''), 289, 12, { align: 'right' });
-      const details = [
-        `Child: ${patient.childName || '-'}`, `Parent: ${patient.parentName || '-'}`,
-        `Gender: ${patient.gender || '-'}`, `DOB: ${patient.dob || '-'}`,
-        `Age: ${patient.age || '-'}`, `Vitals: ${vitals || '-'}`
-      ];
-      const lines = details.map(value => pdf.splitTextToSize(value, width / 3 - 3));
-      const firstHeight = Math.max(...lines.slice(0, 3).map(row => row.length)) * 4;
-      lines.forEach((row, i) => pdf.text(row, margin + (i % 3) * width / 3, i < 3 ? 23 : 25 + firstHeight));
-      const top = 29 + firstHeight + Math.max(...lines.slice(3).map(row => row.length)) * 4;
-      const columns = pages.length === 1 ? 1 : 2;
-      const rows = Math.ceil(pages.length / columns);
-      const gap = 4;
-      const cellWidth = (width - gap * (columns - 1)) / columns;
-      const cellHeight = (193 - top - gap * (rows - 1)) / rows;
-      pages.forEach((page, index) => {
-        const x = margin + (index % columns) * (cellWidth + gap);
-        const y = top + Math.floor(index / columns) * (cellHeight + gap);
-        pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(9);
-        pdf.setTextColor(27, 42, 33);
-        pdf.text(page.label || `Chart ${index + 1}`, x, y + 3);
-        const image = pdf.getImageProperties(page.dataUrl);
-        const scale = Math.min(cellWidth / image.width, (cellHeight - 5) / image.height);
-        const w = image.width * scale;
-        const h = image.height * scale;
-        pdf.addImage(page.dataUrl, 'PNG', x + (cellWidth - w) / 2, y + 5 + (cellHeight - 5 - h) / 2, w, h, undefined, 'FAST');
-      });
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(8);
-      pdf.setTextColor(96, 112, 103);
-      pdf.text('Generated for clinical review. Doctor confirms final interpretation.', margin, 202);
-      pdf.text('Page 1 of 1', 289, 202, { align: 'right' });
-      return pdf;
+      const { renderChartSheet, chartCanvasToPdf } = await import('./growth-chart-export.js');
+      const sheet = stage.querySelector('.chart-sheet');
+      if (!sheet) throw new Error('No chart sheet is available.');
+      const host = document.createElement('div');
+      host.className = 'chart-export-host';
+      host.setAttribute('aria-hidden', 'true');
+      const copy = sheet.cloneNode(true);
+      copy.classList.add('export-sheet');
+      host.appendChild(copy);
+      document.body.appendChild(host);
+      try {
+        return chartCanvasToPdf(await renderChartSheet(copy));
+      } finally {
+        host.remove();
+      }
     }
 
     function getFileName() {
@@ -623,7 +633,15 @@
       downloadPdfBtn.disabled = true;
       downloadPdfBtn.textContent = 'Preparing...';
       try {
-        (await buildPdf()).save(getFileName());
+        const pdf = await buildPdf();
+        const url = URL.createObjectURL(pdf);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = getFileName();
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
       } catch (error) {
         setStatus('PDF could not be prepared. Try Print or check your connection.');
       } finally {
