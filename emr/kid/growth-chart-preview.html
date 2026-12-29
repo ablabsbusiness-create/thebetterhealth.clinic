@@ -255,107 +255,63 @@
 
     .document-stage {
       display: grid;
-      gap: 18px;
       justify-items: center;
-      overflow: auto;
       padding: 14px;
       border-radius: 18px;
       background: #eef4ef;
     }
-
     .chart-sheet {
-      width: min(100%, 794px);
-      min-height: 1123px;
+      width: min(100%, 1050px);
+      aspect-ratio: 297 / 210;
       display: flex;
       flex-direction: column;
-      gap: 12px;
-      padding: 34px;
-      background: #ffffff;
+      gap: 10px;
+      padding: 20px;
+      background: white;
       border: 1px solid #e5ebe7;
       box-shadow: 0 18px 36px rgba(22, 38, 29, 0.16);
-      page-break-after: always;
     }
-
     .sheet-header {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 16px;
-      align-items: start;
-      padding-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 8px;
       border-bottom: 1px solid var(--line);
     }
-
-    .sheet-header h1 {
-      margin: 0 0 4px;
-      font-size: 18px;
-      color: var(--brand-strong);
-    }
-
-    .sheet-header p,
-    .sheet-meta {
-      margin: 0;
-      color: var(--muted);
-      font-size: 12px;
-      line-height: 1.45;
-    }
-
-    .sheet-meta {
-      text-align: right;
-    }
-
+    .sheet-header h1 { margin: 0 0 4px; font-size: 18px; color: var(--brand-strong); }
+    .sheet-header p, .sheet-meta { margin: 0; color: var(--muted); font-size: 12px; }
     .patient-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 8px;
-      padding: 10px;
+      gap: 6px 12px;
+      padding: 8px;
       border: 1px solid var(--line);
       background: #fbfdfb;
     }
-
-    .patient-item {
+    .patient-item { display: grid; gap: 2px; font-size: 12px; overflow-wrap: anywhere; }
+    .patient-item span { color: var(--muted); font-size: 10px; font-weight: 700; text-transform: uppercase; }
+    .chart-grid {
       display: grid;
-      gap: 2px;
-      font-size: 12px;
-    }
-
-    .patient-item span {
-      color: var(--muted);
-      font-size: 10px;
-      font-weight: 700;
-      text-transform: uppercase;
-    }
-
-    .chart-title {
-      margin: 0;
-      font-size: 14px;
-      font-weight: 700;
-      color: var(--ink);
-    }
-
-    .chart-image-wrap {
       flex: 1;
-      display: grid;
-      place-items: center;
       min-height: 0;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: repeat(var(--chart-rows), minmax(0, 1fr));
+      gap: 8px 12px;
     }
-
-    .chart-image {
-      display: block;
-      max-width: 100%;
-      max-height: 870px;
-      object-fit: contain;
-    }
-
+    .chart-grid.single { grid-template-columns: minmax(0, 1fr); }
+    .chart-panel { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+    .chart-title { margin: 0 0 3px; font-size: 13px; font-weight: 700; color: var(--ink); }
+    .chart-image-wrap { flex: 1; min-height: 0; position: relative; }
+    .chart-image { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
     .sheet-footer {
       display: flex;
       justify-content: space-between;
-      gap: 16px;
-      padding-top: 10px;
+      gap: 10px;
+      padding-top: 6px;
       border-top: 1px solid var(--line);
       color: var(--muted);
       font-size: 10px;
     }
-
     .empty-state {
       width: min(100%, 620px);
       padding: 34px;
@@ -406,40 +362,37 @@
         text-align: left;
       }
 
-      .chart-sheet {
-        min-height: auto;
-        padding: 18px;
-      }
+      .document-stage { padding: 4px; }
+      .chart-sheet { padding: 8px; gap: 6px; aspect-ratio: auto; }
+      .patient-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .chart-grid { grid-template-rows: none; grid-auto-rows: auto; }
+      .chart-image-wrap { position: static; }
+      .chart-image { position: static; height: auto; }
     }
-
+    @page { size: A4 landscape; margin: 8mm; }
     @media print {
-      body {
-        background: #ffffff;
-      }
-
-      .site-header,
-      .preview-workbar {
-        display: none !important;
-      }
-
-      .page-shell,
-      .content-panel,
-      .document-stage {
-        width: 100%;
-        margin: 0;
-        padding: 0;
+      html, body { margin: 0 !important; padding: 0 !important; min-height: 0 !important; background: white !important; overflow: visible !important; }
+      .site-header, .preview-workbar { display: none !important; }
+      body .page-shell, body .content-panel, body .document-stage {
+        display: block;
+        width: 100% !important;
+        max-width: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
         border: 0;
         box-shadow: none;
-        background: #ffffff;
+        background: white;
+        overflow: visible !important;
       }
-
-      .chart-sheet {
-        width: 210mm;
-        min-height: 297mm;
-        padding: 10mm;
-        border: 0;
-        box-shadow: none;
-      }
+      .chart-sheet { width: 100%; height: 193mm; aspect-ratio: auto; padding: 0; gap: 2mm; border: 0; box-shadow: none; break-inside: avoid; }
+      .patient-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .chart-grid { grid-template-rows: repeat(var(--chart-rows), minmax(0, 1fr)); }
+      .chart-image-wrap { position: relative; }
+      .chart-image { position: absolute; height: 100%; }
+      .chart-title { font-size: 10pt; }
+      .sheet-header h1 { font-size: 14pt; }
+      .sheet-header p, .sheet-meta, .patient-item { font-size: 9pt; }
+      .patient-item span, .sheet-footer { font-size: 8pt; }
     }
   </style>
   <link rel="stylesheet" href="mobile-app.css" />
@@ -473,6 +426,7 @@
           <span class="status-dot"></span>Loading preview...
         </div>
         <div class="preview-actions">
+          <button id="print-btn" class="btn-secondary" type="button" disabled>Print</button>
           <button id="download-pdf-btn" class="btn-primary" type="button">Download PDF</button>
         </div>
       </div>
@@ -482,7 +436,7 @@
   </main>
 
   <script type="module">
-    import { jsPDF } from 'https://cdn.jsdelivr.net/npm/jspdf@3.0.3/+esm';
+
 
     const GROWTH_CHART_PREVIEW_DB = 'kidGrowthChartPreviewDb';
     const GROWTH_CHART_PREVIEW_STORE = 'previews';
@@ -490,7 +444,9 @@
     const stage = document.getElementById('document-stage');
     const statusChip = document.getElementById('preview-status');
     const downloadPdfBtn = document.getElementById('download-pdf-btn');
+    const printBtn = document.getElementById('print-btn');
     let previewRecord = null;
+    downloadPdfBtn.disabled = true;
 
     function escapeHtml(value) {
       return String(value ?? '').replace(/[&<>"']/g, (char) => ({
@@ -551,6 +507,7 @@
         </section>
       `;
       downloadPdfBtn.disabled = true;
+      printBtn.disabled = true;
     }
 
     function patientValue(value) {
@@ -567,19 +524,12 @@
         return;
       }
 
-      stage.innerHTML = pages.map((page, index) => `
+      stage.innerHTML = `
         <article class="chart-sheet">
           <header class="sheet-header">
-            <div>
-              <h1>The Better Health Clinic</h1>
-              <p>Growth Monitoring Portal</p>
-            </div>
-            <div class="sheet-meta">
-              <strong>${escapeHtml(page.label || `Chart ${index + 1}`)}</strong><br>
-              ${escapeHtml(record.generatedAt || '')}
-            </div>
+            <div><h1>The Better Health Clinic</h1><p>Growth Monitoring Portal</p></div>
+            <div class="sheet-meta">${escapeHtml(record.generatedAt || '')}</div>
           </header>
-
           <section class="patient-grid">
             <div class="patient-item"><span>Child</span>${patientValue(patient.childName)}</div>
             <div class="patient-item"><span>Parent</span>${patientValue(patient.parentName)}</div>
@@ -588,78 +538,72 @@
             <div class="patient-item"><span>Age</span>${patientValue(patient.age)}</div>
             <div class="patient-item"><span>Vitals</span>${patientValue(vitals)}</div>
           </section>
-
-          <h2 class="chart-title">${escapeHtml(page.label || `Chart ${index + 1}`)}</h2>
-          <div class="chart-image-wrap">
-            <img class="chart-image" src="${page.dataUrl}" alt="${escapeHtml(page.label || `Growth chart ${index + 1}`)}">
+          <div class="chart-grid ${pages.length === 1 ? 'single' : ''}" style="--chart-rows: ${Math.ceil(pages.length / 2)}">
+            ${pages.map((page, index) => `
+              <section class="chart-panel">
+                <h2 class="chart-title">${escapeHtml(page.label || `Chart ${index + 1}`)}</h2>
+                <div class="chart-image-wrap">
+                  <img class="chart-image" src="${escapeHtml(page.dataUrl)}" alt="${escapeHtml(page.label || `Growth chart ${index + 1}`)}">
+                </div>
+              </section>
+            `).join('')}
           </div>
-
-          <footer class="sheet-footer">
-            <span>Generated for clinical review. Doctor confirms final interpretation.</span>
-            <span>Page ${index + 1} of ${pages.length}</span>
-          </footer>
-        </article>
-      `).join('');
-
-      setStatus(`${pages.length} chart${pages.length === 1 ? '' : 's'} ready`);
+          <footer class="sheet-footer"><span>Generated for clinical review. Doctor confirms final interpretation.</span><span>Page 1 of 1</span></footer>
+        </article>`;
+      printBtn.disabled = false;
+      downloadPdfBtn.disabled = false;
+      setStatus(`${pages.length} chart${pages.length === 1 ? '' : 's'} ready on one page`);
     }
 
-    function buildPdf() {
-      const pages = Array.isArray(previewRecord?.pages) ? previewRecord.pages.filter((page) => page?.dataUrl) : [];
+    async function buildPdf() {
+      const { jsPDF } = await import('https://cdn.jsdelivr.net/npm/jspdf@3.0.3/+esm');
+      const pages = (previewRecord?.pages || []).filter(page => page?.dataUrl);
       const patient = previewRecord?.patient || {};
-      const vitals = Array.isArray(previewRecord?.vitals) ? previewRecord.vitals.join('   ') : '';
-      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-
+      const vitals = (previewRecord?.vitals || []).join('   ');
+      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      const margin = 8;
+      const width = 281;
+      pdf.setTextColor(22, 101, 52);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(13);
+      pdf.text('The Better Health Clinic', margin, 12);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9);
+      pdf.setTextColor(80, 95, 87);
+      pdf.text('Growth Monitoring Portal', margin, 17);
+      pdf.text(String(previewRecord.generatedAt || ''), 289, 12, { align: 'right' });
+      const details = [
+        `Child: ${patient.childName || '-'}`, `Parent: ${patient.parentName || '-'}`,
+        `Gender: ${patient.gender || '-'}`, `DOB: ${patient.dob || '-'}`,
+        `Age: ${patient.age || '-'}`, `Vitals: ${vitals || '-'}`
+      ];
+      const lines = details.map(value => pdf.splitTextToSize(value, width / 3 - 3));
+      const firstHeight = Math.max(...lines.slice(0, 3).map(row => row.length)) * 4;
+      lines.forEach((row, i) => pdf.text(row, margin + (i % 3) * width / 3, i < 3 ? 23 : 25 + firstHeight));
+      const top = 29 + firstHeight + Math.max(...lines.slice(3).map(row => row.length)) * 4;
+      const columns = pages.length === 1 ? 1 : 2;
+      const rows = Math.ceil(pages.length / columns);
+      const gap = 4;
+      const cellWidth = (width - gap * (columns - 1)) / columns;
+      const cellHeight = (193 - top - gap * (rows - 1)) / rows;
       pages.forEach((page, index) => {
-        if (index > 0) {
-          pdf.addPage('a4', 'portrait');
-        }
-
-        const pageWidth = pdf.internal.pageSize.getWidth();
-        const pageHeight = pdf.internal.pageSize.getHeight();
-        const margin = 12;
-        const usableWidth = pageWidth - margin * 2;
-        const headerBottom = 42;
-        const footerTop = pageHeight - 13;
-        const usableHeight = footerTop - headerBottom - 4;
-        const imageWidth = page.width || 1725;
-        const imageHeight = page.height || 2367;
-        const scale = Math.min(usableWidth / imageWidth, usableHeight / imageHeight);
-        const renderWidth = imageWidth * scale;
-        const renderHeight = imageHeight * scale;
-        const renderX = margin + (usableWidth - renderWidth) / 2;
-
-        pdf.setTextColor(22, 101, 52);
+        const x = margin + (index % columns) * (cellWidth + gap);
+        const y = top + Math.floor(index / columns) * (cellHeight + gap);
         pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(13);
-        pdf.text('The Better Health Clinic', margin, 11);
         pdf.setFontSize(9);
-        pdf.setFont('helvetica', 'normal');
-        pdf.setTextColor(80, 95, 87);
-        pdf.text('Growth Monitoring Portal', margin, 16);
-        pdf.text(`Child: ${patient.childName || '-'}`, margin, 23);
-        pdf.text(`DOB: ${patient.dob || '-'}${patient.parentName ? `   Parent: ${patient.parentName}` : ''}`, margin, 28);
-        if (vitals) {
-          pdf.text(vitals, margin, 33);
-        }
-        pdf.setDrawColor(215, 226, 217);
-        pdf.line(margin, vitals ? 35 : 30, pageWidth - margin, vitals ? 35 : 30);
-
         pdf.setTextColor(27, 42, 33);
-        pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(11);
-        pdf.text(page.label || `Chart ${index + 1}`, margin, vitals ? 42 : 37);
-        pdf.addImage(page.dataUrl, 'PNG', renderX, vitals ? 45 : 40, renderWidth, renderHeight, undefined, 'FAST');
-
-        pdf.setDrawColor(215, 226, 217);
-        pdf.line(margin, footerTop, pageWidth - margin, footerTop);
-        pdf.setTextColor(96, 112, 103);
-        pdf.setFont('helvetica', 'normal');
-        pdf.setFontSize(8);
-        pdf.text('Generated for clinical review. Doctor confirms final interpretation.', margin, pageHeight - 7);
-        pdf.text(`Page ${index + 1} of ${pages.length}`, pageWidth - margin, pageHeight - 7, { align: 'right' });
+        pdf.text(page.label || `Chart ${index + 1}`, x, y + 3);
+        const image = pdf.getImageProperties(page.dataUrl);
+        const scale = Math.min(cellWidth / image.width, (cellHeight - 5) / image.height);
+        const w = image.width * scale;
+        const h = image.height * scale;
+        pdf.addImage(page.dataUrl, 'PNG', x + (cellWidth - w) / 2, y + 5 + (cellHeight - 5 - h) / 2, w, h, undefined, 'FAST');
       });
-
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(8);
+      pdf.setTextColor(96, 112, 103);
+      pdf.text('Generated for clinical review. Doctor confirms final interpretation.', margin, 202);
+      pdf.text('Page 1 of 1', 289, 202, { align: 'right' });
       return pdf;
     }
 
@@ -669,12 +613,19 @@
       return `${cleanName}-growth-chart.pdf`;
     }
 
-    downloadPdfBtn.addEventListener('click', () => {
+    printBtn.addEventListener('click', async () => {
+      await Promise.all([...stage.querySelectorAll('img')].map(image => image.decode().catch(() => {})));
+      window.print();
+    });
+
+    downloadPdfBtn.addEventListener('click', async () => {
       if (!previewRecord) return;
       downloadPdfBtn.disabled = true;
       downloadPdfBtn.textContent = 'Preparing...';
       try {
-        buildPdf().save(getFileName());
+        (await buildPdf()).save(getFileName());
+      } catch (error) {
+        setStatus('PDF could not be prepared. Try Print or check your connection.');
       } finally {
         downloadPdfBtn.disabled = false;
         downloadPdfBtn.textContent = 'Download PDF';
