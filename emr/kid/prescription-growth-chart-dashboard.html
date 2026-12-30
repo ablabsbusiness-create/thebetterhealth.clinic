@@ -4366,6 +4366,23 @@
       updatePageMeta(patientRecord);
       setPatientGrowthHistory(patientRecord.measurementHistory || (patientRecord.lastMeasurementRecord ? [patientRecord.lastMeasurementRecord] : []));
       restoreVitalsDraft(patientRecord.patientId || patientIdInput.value, patientRecord.activeConsultVitalsDraft || null);
+      if (new URLSearchParams(location.search).get('resumeVitals') === '1') {
+        try {
+          const session = JSON.parse(sessionStorage.getItem('clinics:kid:sessionVitals') || 'null');
+          if (session?.patientId === patientIdInput.value.trim().toUpperCase() && session.values) {
+            isRestoringVitalsDraft = true;
+            Object.entries(metricInputs).forEach(([key, input]) => { input.value = session.values[key] ?? ''; });
+            if (session.measuredAt && !Number.isNaN(new Date(session.measuredAt).getTime())) {
+              setSelectedMeasurementDate(session.measuredAt, { refresh: false, autosave: false });
+            }
+            isRestoringVitalsDraft = false;
+            updatePreview();
+          }
+        } catch (error) {
+          isRestoringVitalsDraft = false;
+          console.warn('Unable to restore session vitals:', error);
+        }
+      }
     }
 
     async function fetchPatientRecord(patientId) {
@@ -6149,10 +6166,13 @@
           if (!history.ok) throw new Error(history.reason);
           await batch.commit();
           saveLocalRecord(includeChart);
+          try { sessionStorage.setItem('clinics:kid:sessionVitals', JSON.stringify(collectVitalsDraft())); }
+          catch (error) { console.warn('Unable to retain session vitals:', error); }
           const patientId = patientIdInput.value.trim().toUpperCase();
           const params = new URLSearchParams({ patientId });
           const editId = getEditIdFromUrl();
           if (editId) params.set('editId', editId);
+          if (new URLSearchParams(location.search).get('resumeVitals') === '1') params.set('resumePrescription', '1');
           window.location.href = `/emr/kid/prescription?${params.toString()}`;
         } catch (error) {
           statusNote.textContent = 'Consultation could not be saved. Please retry: ' + error.message;

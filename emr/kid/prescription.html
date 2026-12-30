@@ -1907,6 +1907,10 @@
             </div>
             <textarea class="notes-freetext" data-notes-input placeholder="Add any notes for this visit"></textarea>
           </article>
+          <article class="rx-card" data-section-name="Camp">
+            <div class="rx-card-head"><h2>Camp</h2></div>
+            <textarea class="notes-freetext" data-camp-input aria-label="Camp notes" placeholder="Add camp notes"></textarea>
+          </article>
 
           <article class="rx-card" data-section-name="Diagnosis">
             <div class="rx-card-head">
@@ -1978,6 +1982,7 @@
       <div id="dosage-warning-banner" class="dosage-warning-banner" hidden></div>
 
       <div class="page-action-row">
+            <a id="back-to-vitals" class="templates-btn" href="/emr/kid/prescription-growth-chart-dashboard">Back to vitals</a>
             <button id="open-templates-btn" class="templates-btn" type="button">
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4" width="18" height="4" rx="1.5" stroke="currentColor" stroke-width="1.8"/><rect x="3" y="10" width="18" height="4" rx="1.5" stroke="currentColor" stroke-width="1.8"/><rect x="3" y="16" width="18" height="4" rx="1.5" stroke="currentColor" stroke-width="1.8"/></svg>
               <span>Templates</span>
@@ -2143,6 +2148,7 @@
     const navLinks = [...document.querySelectorAll('#primary-nav .nav-link')];
     const rxCards = [...document.querySelectorAll('.rx-card')];
     const notesInput = document.querySelector('[data-notes-input]');
+    const campInput = document.querySelector('[data-camp-input]');
     const allergyStatusInputs = [...document.querySelectorAll('[data-field="allergy-status"]')];
     const allergyDetailsInput = document.getElementById('allergy-details-input');
     const statusChip = document.querySelector('.status-chip');
@@ -2202,6 +2208,7 @@
     };
     const prescriptionSelections = {};
     let activeMedicine = '';
+    let activeEditCreatedAt = 0;
     let activeSelectionDetail = null;
     let lastAddMedicineTrigger = null;
     let pendingAddMedicineResolve = null;
@@ -3396,7 +3403,9 @@
       const selectedItems = selectedValues ? items.filter((item) => selectedValues.has(item)) : [];
       const unselectedItems = selectedValues ? items.filter((item) => !selectedValues.has(item)) : items;
       const remainingSlots = Math.max(VISIBLE_CHIP_LIMIT - selectedItems.length, 0);
-      const visibleItems = [...selectedItems, ...unselectedItems.slice(0, remainingSlots)];
+      const visibleItems = sectionName === 'Medication'
+        ? unselectedItems.slice(0, VISIBLE_CHIP_LIMIT)
+        : [...selectedItems, ...unselectedItems.slice(0, remainingSlots)];
 
       if (!items.length) {
         if (!addableQuery) {
@@ -3552,6 +3561,15 @@
       return query ? `/emr/kid/preview?${query}` : '/emr/kid/preview';
     }
 
+    document.getElementById('back-to-vitals')?.addEventListener('click', (event) => {
+      event.preventDefault();
+      const params = new URLSearchParams({ patientId: getCurrentPatientId(), resumeVitals: '1' });
+      const editId = new URLSearchParams(location.search).get('editId');
+      if (editId) params.set('editId', editId);
+      savePrescriptionDraft();
+      location.href = '/emr/kid/prescription-growth-chart-dashboard?' + params;
+    });
+
     function readLocalJson(key, fallback = null) {
       try {
         return JSON.parse(localStorage.getItem(key) || JSON.stringify(fallback));
@@ -3648,7 +3666,7 @@
       localStorage.setItem(draftKey, JSON.stringify({
         draftId: getPrescriptionDraftId(validPatientId),
         editId: activePrescriptionEditId || '',
-        savedPrescriptionAt: previousSavedPrescriptionAt,
+        savedPrescriptionAt: activeEditCreatedAt || previousSavedPrescriptionAt,
         savedAt: new Date().toISOString(),
         expiresAt: Date.now() + PRESCRIPTION_DRAFT_TTL_MS,
         patientId: validPatientId,
@@ -3656,6 +3674,7 @@
         sectionDetails,
         medicineDetails: details,
         notes: notesInput?.value || '',
+        camp: campInput?.value || '',
         allergy: {
           status: allergyStatusInputs.find((input) => input.checked)?.value || '',
           details: allergyDetailsInput?.value || ''
@@ -4344,7 +4363,12 @@
       }
     }
 
-    medicineDetailContent.addEventListener('input', () => {
+    medicineDetailContent.addEventListener('input', (event) => {
+      if (event.target.matches('[data-field="dose"]')) {
+        const chip = event.target.closest('.medicine-detail-card')?.querySelector('[data-field="doseChip"]:checked');
+        if (chip) chip.checked = false;
+        event.target.dataset.appliedUnit = '';
+      }
       syncMedicineDetailsFromDom();
       savePrescriptionDraft();
     });
@@ -4352,6 +4376,11 @@
       const input = event.target;
       const card = input.closest('.medicine-detail-card');
 
+      if (input.matches('[data-field="dose"]') && card && /^\d+(?:\.\d+)?(?:\s*\/\s*\d+)?$/.test(input.value.trim())) {
+        const unit = card.querySelector('[data-field="doseUnit"]')?.value || '';
+        input.value = formatDoseWithUnit(input.value, unit);
+        input.dataset.appliedUnit = unit;
+      }
       if ((input.matches('[data-field="doseChip"]') || input.matches('[data-field="doseUnit"]')) && card) {
         updateDoseInputFromChip(card);
       }
@@ -4533,6 +4562,7 @@
         }
 
         if (sectionName === 'Medication') {
+          applySearchFilter();
           if (shouldSelect) {
             selectedMedicines.add(value);
             hydrateMedicineMeta(value);
@@ -4551,7 +4581,7 @@
             renderMedicineDetails();
 
             if (shouldSelect || activeMedicine) {
-              openMedicineModal(modalTrigger);
+              openMedicineModal(searchInput);
             }
           }
           return;
@@ -4843,6 +4873,7 @@
         medicineDetails.set(medicine, { ...detail, savedAt: Date.now() });
       });
 
+      if (campInput) campInput.value = typeof record.camp === 'string' ? record.camp : '';
       if (notesInput) {
         if (typeof record.notes === 'string') {
           notesInput.value = record.notes;
@@ -4868,7 +4899,7 @@
 
     async function restoreUnsavedDraftForCurrentPatient() {
       const params = new URLSearchParams(window.location.search);
-      if (params.get('repeatFrom') || params.get('editId')) {
+      if (params.get('repeatFrom') || (params.get('editId') && !params.has('resumePrescription'))) {
         // Those flows load their own record via applyRepeatSelections - don't
         // also layer a leftover in-progress draft on top of it.
         return;
@@ -4886,7 +4917,8 @@
 
       const hasSavedContent = Object.values(draft.sections || {}).some((items) => Array.isArray(items) && items.length)
         || Object.keys(draft.medicineDetails || {}).length > 0
-        || Boolean(String(draft.notes || '').trim());
+        || Boolean(String(draft.notes || '').trim())
+        || Boolean(String(draft.camp || '').trim());
       if (!hasSavedContent) {
         return;
       }
@@ -5012,6 +5044,7 @@
 
         await applyRepeatSelections(record);
         activePrescriptionEditId = editId;
+        activeEditCreatedAt = createdAtMs;
         const expiresAt = new Date(createdAtMs + PRESCRIPTION_EDIT_WINDOW_MS);
         showEditModeBanner(`Editing existing prescription. Edit window closes at ${expiresAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}.`);
         savePrescriptionDraft();
@@ -5188,9 +5221,17 @@
 
       try {
         await initPrescriptionData();
+        const params = new URLSearchParams(location.search);
+        const resumeDraft = params.has('resumePrescription')
+          ? readLocalJson(getPrescriptionDraftStorageKey(getCurrentPatientId()), null) : null;
+        const resumeEditId = params.get('editId') || '';
+        const canResume = resumeDraft?.patientId === getCurrentPatientId()
+          && (resumeDraft.editId || '') === resumeEditId
+          && (!resumeEditId || getEditableDraftEditId() === resumeEditId);
+        if (canResume) activePrescriptionEditId = resumeEditId;
         await restoreUnsavedDraftForCurrentPatient();
         await loadRepeatFromHistory();
-        await loadEditFromHistory();
+        if (!canResume) await loadEditFromHistory();
         restored = true;
       } catch (error) {
         showPrescriptionInitError(error);
@@ -5216,6 +5257,7 @@
     openInitialPrescriptionAction().catch((error) => {
       showPrescriptionInitError(error);
     });
+    campInput?.addEventListener('input', savePrescriptionDraft);
     notesInput?.addEventListener('input', () => {
       savePrescriptionDraft();
     });

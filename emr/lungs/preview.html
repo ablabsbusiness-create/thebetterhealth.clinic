@@ -663,7 +663,7 @@
 
     .mini-chart-grid {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(var(--chart-columns, 4), minmax(0, 58mm));
       gap: 4px;
       margin-top: 8px;
       align-items: start;
@@ -708,21 +708,23 @@
     }
 
     .rx-footer.is-footer-right {
-      flex-direction: row-reverse;
-      text-align: right;
+      flex-direction: row;
     }
 
     .rx-footer.is-footer-right .signature-image {
-      margin-left: auto;
-      object-position: right bottom;
+      margin-left: 0;
+      object-position: left bottom;
     }
 
     .footer-address {
-      max-width: 300px;
-      text-align: right;
+      width: 45%;
+      flex: 0 0 45%;
+      max-width: 45%;
+      text-align: left;
       font-size: calc(9px * var(--rx-type-scale, 1));
       line-height: 1.18;
     }
+    .rx-footer.is-footer-right .footer-address { text-align: right; }
 
     .signature-line {
       width: 160px;
@@ -1017,14 +1019,11 @@
                     history.back();
                   }
                 });
-              } else if (params.has('patientId')) {
-                const target = new URL(link.href);
-                target.searchParams.set('patientId', params.get('patientId'));
-                link.href = target.href;
-              }
+              } else link.remove();
             })();
           </script>
           <a id="enter-clinic-link" class="nav-link nav-enter-clinic" href="search" aria-disabled="true">Enter Clinic</a>
+          <a id="edit-vitals-link" class="btn-ghost" href="/emr/lungs/prescription-growth-chart-dashboard">Edit Vitals</a>
           <button id="download-pdf-btn" class="btn-primary" type="button">Download PDF</button>
           <button id="whatsapp-btn" class="btn-whatsapp" type="button">WhatsApp</button>
           <span class="action-divider" aria-hidden="true"></span>
@@ -1056,9 +1055,22 @@
         } catch (error) {}
         document.documentElement.style.setProperty('--print-header-gap', gap + 'cm');
         document.body.classList.toggle('print-with-header', !withoutHeader);
+        const sheet = document.getElementById('rx-sheet');
+        if (!sheet) return;
+        let root = document.getElementById('prescription-print-root');
+        if (!root) {
+          root = document.createElement('div');
+          root.id = 'prescription-print-root';
+          document.body.appendChild(root);
+        }
+        const copy = sheet.cloneNode(true);
+        copy.removeAttribute('id');
+        copy.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
+        root.replaceChildren(copy);
       }
       window.addEventListener('beforeprint', preparePrint);
       window.addEventListener('afterprint', () => {
+        document.getElementById('prescription-print-root')?.remove();
         document.body.classList.remove('print-with-header');
         document.documentElement.style.setProperty('--print-header-gap', '0cm');
       });
@@ -1119,6 +1131,20 @@
     const printModeWithHeaderBtn = document.getElementById('print-mode-with-header');
     const printModeWithoutHeaderBtn = document.getElementById('print-mode-without-header');
     const enterClinicLink = document.getElementById('enter-clinic-link');
+    if (new URLSearchParams(location.search).has('settingsPreview')) {
+      document.getElementById('edit-vitals-link')?.remove();
+    }
+    document.getElementById('edit-vitals-link')?.addEventListener('click', (event) => {
+      event.preventDefault();
+      const patientId = getPatientIdFromUrl();
+      if (!patientId || new URLSearchParams(location.search).has('settingsPreview')) return;
+      try {
+        const record = getCurrentChartRecord() || {};
+        const values = Object.fromEntries(['spo2', 'systolic', 'diastolic', 'weight', 'height'].map(key => [key, record[key] ?? '']));
+        sessionStorage.setItem('clinics:lungs:sessionVitals', JSON.stringify({ patientId, values }));
+      } catch (error) { console.warn('Unable to retain session vitals:', error); }
+      location.href = '/emr/lungs/prescription-growth-chart-dashboard?' + new URLSearchParams({ patientId, resumeVitals: '1' });
+    });
 
     function setEnterClinicEnabled(enabled) {
       if (!enterClinicLink) {
@@ -1269,7 +1295,7 @@
         pageRule = document.createElement('style'); pageRule.id = 'rx-print-page-rule'; document.head.appendChild(pageRule);
       }
       const m = layout.prescriptionMarginsCm;
-      pageRule.textContent = '@page { size: A4 portrait; margin: ' + m.top + 'cm ' + m.right + 'cm ' + m.bottom + 'cm ' + m.left + 'cm; }';
+      pageRule.textContent = '@page { size: A4 portrait; margin: 0; }';
       rxSheet.style.setProperty('--rx-font-family', getPrescriptionFontStack(layout.prescriptionFontFamily));
       rxSheet.style.setProperty('--rx-font-size', `${layout.prescriptionFontSize}pt`);
       rxSheet.style.setProperty('--rx-type-scale', String(layout.prescriptionFontSize / 14));
@@ -1989,7 +2015,8 @@
         ${renderTextRow('Symptoms', sections.Symptoms, sectionDetails.Symptoms, 'Symptoms')}
         ${renderTextRow('Finding', sections.Finding, sectionDetails.Finding, 'Finding')}
         <p class="text-row"><strong>Notes:</strong> ${notesText ? formatMultiline(notesText) : '-'}</p>
-        ${renderTextRow('Diagnosis', sections.Diagnosis)}
+        ${draft?.camp?.trim() ? `<p class="text-row"><strong>Camp:</strong> ${formatMultiline(draft.camp)}</p>` : ''}
+        ${renderTextRow('Diagnosis', sections.Diagnosis, sectionDetails.Diagnosis, 'Diagnosis')}
         ${renderTextRow('Investigation', sections.Investigation)}
         ${renderTextRow('Past Medical History', sections['Past Medical History'])}
 
@@ -2124,6 +2151,7 @@
         pdf,
         previewBlob,
         draftId: draft?.draftId || '',
+        camp: draft?.camp || '',
         patientId,
         childName: chartRecord?.childName || '',
         patientName: chartRecord?.patientName || chartRecord?.childName || '',
@@ -2140,7 +2168,8 @@
         pulse: chartRecord?.pulse || '',
         systolic: chartRecord?.systolic || '',
         diastolic: chartRecord?.diastolic || '',
-        temp: chartRecord?.temp || ''
+        temp: chartRecord?.temp || '',
+        camp: draft?.camp || ''
       };
     }
 
@@ -2216,6 +2245,7 @@
         systolic: details.systolic || '',
         diastolic: details.diastolic || '',
         temp: details.temp || '',
+        camp: details.camp || '',
         fileName,
         storagePath: persistedStoragePath,
         previewImagePath,
@@ -2546,11 +2576,55 @@
     });
   </script>
   <style>
-    @media (max-width: 640px) {
-      .mini-chart-grid {
-        grid-template-columns: 1fr;
+    #prescription-print-root { display: none; }
+    @media print {
+      @page { size: A4 portrait; margin: 0; }
+      html, body { display: block !important; margin: 0 !important; padding: 0 !important; }
+      body > :not(#prescription-print-root) { display: none !important; }
+      #prescription-print-root { display: block !important; width: 100% !important; }
+      html body #prescription-print-root .rx-sheet {
+        display: block !important;
+        box-sizing: border-box !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: none !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: var(--rx-margin-top, 38px) var(--rx-margin-right, 42px) var(--rx-margin-bottom, 38px) var(--rx-margin-left, 42px) !important;
+        border: 0 !important;
+        box-shadow: none !important;
+        transform: none !important;
+        overflow: visible !important;
       }
+      body:not(.print-with-header) #prescription-print-root .rx-sheet-header { display: none !important; }
+      body:not(.print-with-header) #prescription-print-root .rx-sheet {
+        padding-top: calc(var(--rx-margin-top, 38px) + var(--print-header-gap, 0cm)) !important;
+      }
+      body.print-with-header #prescription-print-root .rx-sheet-header { display: grid !important; }
     }
   </style>
+  <script>
+    (() => {
+      const printButton = document.getElementById('print-btn');
+      let timer;
+      window.addEventListener('beforeprint', () => clearTimeout(timer));
+      printButton?.addEventListener('click', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (document.getElementById('print-fallback')) return;
+          const message = document.createElement('div');
+          message.id = 'print-fallback';
+          message.setAttribute('role', 'status');
+          message.textContent = 'If the print dialog did not open, download the PDF and print it from your device. ';
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = 'Download PDF';
+          button.addEventListener('click', () => document.getElementById('download-pdf-btn')?.click());
+          message.appendChild(button);
+          printButton.closest('.preview-workbar')?.insertAdjacentElement('afterend', message);
+        }, 1500);
+      }, true);
+    })();
+  </script>
 </body>
 </html>

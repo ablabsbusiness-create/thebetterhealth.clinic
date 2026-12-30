@@ -777,6 +777,16 @@
         diastolicInput.value = patient.diastolic || '';
         weightInput.value = patient.weight || '';
         heightInput.value = patient.height || '';
+        if (new URLSearchParams(location.search).get('resumeVitals') === '1') {
+          try {
+            const session = JSON.parse(sessionStorage.getItem('clinics:lungs:sessionVitals') || 'null');
+            if (session?.patientId === patientId && session.values) {
+              for (const [key, input] of Object.entries({ spo2: spo2Input, systolic: systolicInput, diastolic: diastolicInput, weight: weightInput, height: heightInput })) {
+                input.value = session.values[key] ?? '';
+              }
+            }
+          } catch (error) { console.warn('Unable to restore session vitals:', error); }
+        }
       } catch (error) {
         patientNameDisplay.textContent = patientId;
         patientIdDisplay.textContent = 'Unable to load patient details.';
@@ -807,6 +817,11 @@
           vitalsUpdatedAt: serverTimestamp()
         }, { merge: true });
 
+        try {
+          sessionStorage.setItem('clinics:lungs:sessionVitals', JSON.stringify({
+            patientId, values: { spo2: spo2Input.value, systolic: systolicInput.value, diastolic: diastolicInput.value, weight: weightInput.value, height: heightInput.value }
+          }));
+        } catch (error) { console.warn('Unable to retain session vitals:', error); }
         window.location.href = `/emr/lungs/prescription?patientId=${encodeURIComponent(patientId)}`;
       } catch (error) {
         showFormMessage(error?.message || 'Unable to save vitals. Please try again.');

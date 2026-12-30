@@ -6,7 +6,7 @@ import vm from 'node:vm';
 for (const clinic of ['kid', 'lungs']) {
   const readPage = name => readFileSync(new URL(`../emr/${clinic}/${name}.html`, import.meta.url), 'utf8');
 
-  test(`${clinic}: preview back link preserves the patient and returns to settings`, () => {
+  test(`${clinic}: only settings previews have a back link`, () => {
     const html = readPage('preview');
     const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
       .map(match => match[1]).find(body => body.includes("getElementById('preview-back-link')"));
@@ -14,6 +14,7 @@ for (const clinic of ['kid', 'lungs']) {
     function run(search, referrer = '') {
       const link = {
         href: `https://example.com/emr/${clinic}/prescription`,
+        remove() { this.removed = true; },
         addEventListener(type, handler) { this.handler = handler; }
       };
       let backs = 0;
@@ -26,8 +27,7 @@ for (const clinic of ['kid', 'lungs']) {
       return { link, backs: () => backs };
     }
     const normal = run('?patientId=123&editId=abc');
-    assert.equal(new URL(normal.link.href).searchParams.get('patientId'), '123');
-    if (clinic === 'kid') assert.equal(new URL(normal.link.href).searchParams.get('editId'), 'abc');
+    assert.equal(normal.link.removed, true);
     const settings = run('?settingsPreview=1', `https://example.com/emr/${clinic}/settings`);
     assert.equal(new URL(settings.link.href, 'https://example.com').pathname, `/emr/${clinic}/settings`);
     settings.link.handler({ preventDefault() {} });

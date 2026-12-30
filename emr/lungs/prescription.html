@@ -1463,6 +1463,10 @@
             </div>
             <textarea class="notes-freetext" data-notes-input placeholder="Add any notes for this visit"></textarea>
           </article>
+          <article class="rx-card" data-section-name="Camp">
+            <div class="rx-card-head"><h2>Camp</h2></div>
+            <textarea class="notes-freetext" data-camp-input aria-label="Camp notes" placeholder="Add camp notes"></textarea>
+          </article>
 
           <article class="rx-card">
             <div class="rx-card-head">
@@ -1548,6 +1552,7 @@
       </div>
 
       <div class="page-action-row">
+        <a id="back-to-vitals" class="templates-btn" href="/emr/lungs/prescription-growth-chart-dashboard">Back to vitals</a>
         <a id="continue-preview-btn" class="btn-primary" href="preview">Continue</a>
       </div>
     </section>
@@ -1641,6 +1646,7 @@
     const navLinks = [...document.querySelectorAll('#primary-nav .nav-link')];
     const rxCards = [...document.querySelectorAll('.rx-card')];
     const notesInput = document.querySelector('[data-notes-input]');
+    const campInput = document.querySelector('[data-camp-input]');
     const statusChip = document.querySelector('.status-chip');
     const vitalsSummaryCard = document.getElementById('vitals-summary-card');
     const vitalsSummarySubtitle = document.getElementById('vitals-summary-subtitle');
@@ -2374,9 +2380,9 @@
         .join(', ');
     }
 
-    function renderBubbleButtons(wrap, items, addableQuery = '') {
+    function renderBubbleButtons(wrap, items, addableQuery = '', excluded = null) {
       wrap.innerHTML = '';
-      const visibleItems = items.slice(0, VISIBLE_CHIP_LIMIT);
+      const visibleItems = items.filter(item => !excluded?.has(item)).slice(0, VISIBLE_CHIP_LIMIT);
 
       if (!items.length) {
         if (!addableQuery) {
@@ -2572,6 +2578,13 @@
         : 'preview';
     }
 
+    document.getElementById('back-to-vitals')?.addEventListener('click', (event) => {
+      event.preventDefault();
+      savePrescriptionDraft();
+      const params = new URLSearchParams({ patientId: getCurrentPatientId(), resumeVitals: '1' });
+      location.href = '/emr/lungs/prescription-growth-chart-dashboard?' + params;
+    });
+
     function readLocalJson(key, fallback = null) {
       try {
         return JSON.parse(localStorage.getItem(key) || JSON.stringify(fallback));
@@ -2624,7 +2637,8 @@
         sections,
         sectionDetails,
         medicineDetails: details,
-        notes: notesInput?.value || ''
+        notes: notesInput?.value || '',
+        camp: campInput?.value || ''
       }));
       continuePreviewBtn.href = getPreviewTargetUrl();
     }
@@ -3153,16 +3167,36 @@
       const doseChip = card.querySelector('[data-field="doseChip"]:checked');
       const doseUnit = card.querySelector('[data-field="doseUnit"]');
 
-      if (doseInput && doseChip) {
-        doseInput.value = formatDoseWithUnit(doseChip.value, doseUnit?.value || '');
+      if (doseInput) {
+        let value = doseChip?.value || doseInput.value.trim();
+        const previousUnit = doseInput.dataset.appliedUnit || '';
+        if (!doseChip && previousUnit && value.endsWith(previousUnit)) {
+          value = value.slice(0, -previousUnit.length).trim();
+        }
+        if (value) {
+          doseInput.value = formatDoseWithUnit(value, doseUnit?.value || '');
+          doseInput.dataset.appliedUnit = doseUnit?.value || '';
+        }
       }
     }
 
-    medicineDetailContent.addEventListener('input', syncMedicineDetailsFromDom);
+    medicineDetailContent.addEventListener('input', (event) => {
+      if (event.target.matches('[data-field="dose"]')) {
+        const chip = event.target.closest('.medicine-detail-card')?.querySelector('[data-field="doseChip"]:checked');
+        if (chip) chip.checked = false;
+        event.target.dataset.appliedUnit = '';
+      }
+      syncMedicineDetailsFromDom();
+    });
     medicineDetailContent.addEventListener('change', (event) => {
       const input = event.target;
       const card = input.closest('.medicine-detail-card');
 
+      if (input.matches('[data-field="dose"]') && card && /^\d+(?:\.\d+)?(?:\s*\/\s*\d+)?$/.test(input.value.trim())) {
+        const unit = card.querySelector('[data-field="doseUnit"]')?.value || '';
+        input.value = formatDoseWithUnit(input.value, unit);
+        input.dataset.appliedUnit = unit;
+      }
       if ((input.matches('[data-field="doseChip"]') || input.matches('[data-field="doseUnit"]')) && card) {
         updateDoseInputFromChip(card);
       }
@@ -3314,6 +3348,7 @@
         }
 
         if (sectionName === 'Medication') {
+          applySearchFilter();
           if (shouldSelect) {
             selectedMedicines.add(value);
             hydrateMedicineMeta(value);
@@ -3330,7 +3365,7 @@
             renderMedicineDetails();
 
             if (shouldSelect || activeMedicine) {
-              openMedicineModal(trigger);
+              openMedicineModal(searchInput);
             }
           }
           return;
@@ -3443,7 +3478,7 @@
           ? toTitleCase(searchInput.value)
           : '';
 
-        renderBubbleButtons(bubbleWrap, filteredItems, addableQuery);
+        renderBubbleButtons(bubbleWrap, filteredItems, addableQuery, sectionName === 'Medication' ? selectedValues : null);
         bindBubbleClickHandlers();
       }
 
@@ -3614,7 +3649,8 @@
 
       const hasSavedContent = Object.values(draft.sections || {}).some((items) => Array.isArray(items) && items.length)
         || Object.keys(draft.medicineDetails || {}).length > 0
-        || Boolean(String(draft.notes || '').trim());
+        || Boolean(String(draft.notes || '').trim())
+        || Boolean(String(draft.camp || '').trim());
       if (!hasSavedContent) {
         return;
       }
@@ -3648,6 +3684,7 @@
         medicineDetails.set(medicine, { ...detail, savedAt: Date.now() });
       });
 
+      if (campInput) campInput.value = typeof draft.camp === 'string' ? draft.camp : '';
       if (notesInput && typeof draft.notes === 'string') {
         notesInput.value = draft.notes;
       }
@@ -3657,6 +3694,7 @@
     }
 
     initPrescriptionData().then(restoreUnsavedDraftForCurrentPatient);
+    campInput?.addEventListener('input', savePrescriptionDraft);
     notesInput?.addEventListener('input', () => {
       savePrescriptionDraft();
     });

@@ -741,7 +741,7 @@
 
     .mini-chart-grid {
       display: grid;
-      grid-template-columns: repeat(var(--chart-columns, 3), minmax(0, 1fr));
+      grid-template-columns: repeat(var(--chart-columns, 3), minmax(0, 58mm));
       gap: 4px;
       margin-top: 8px;
       align-items: start;
@@ -797,6 +797,8 @@
     }
 
     .footer-address {
+      width: 45%;
+      flex: 0 0 45%;
       max-width: 45%;
       text-align: left;
       font-size: calc(var(--rx-fs-chrome) * 0.643);
@@ -1530,11 +1532,7 @@
                   }
                 });
               } else {
-                const target = new URL(link.href);
-                for (const key of ['patientId', 'editId']) {
-                  if (params.has(key)) target.searchParams.set(key, params.get(key));
-                }
-                link.href = target.href;
+                link.remove();
               }
             })();
           </script>
@@ -1548,7 +1546,7 @@
           </div>
           <button id="print-pdf-btn" class="btn-ghost" type="button">Print</button>
           <button id="add-payment-btn" class="btn-ghost" type="button">Add Payment</button>
-          <button id="edit-prescription-btn" class="btn-ghost" type="button" hidden>Edit Prescription</button>
+          <button id="edit-prescription-btn" class="btn-ghost" type="button" hidden>Edit Vitals</button>
         </div>
       </div>
       <div id="save-state-banner" class="save-state-banner" role="status" aria-live="polite" hidden>
@@ -2052,7 +2050,7 @@
         document.head.appendChild(styleEl);
       }
 
-      styleEl.textContent = `@page { size: A4 portrait; margin: ${margins.top}cm ${margins.right}cm ${margins.bottom}cm ${margins.left}cm; }`;
+      styleEl.textContent = '@page { size: A4 portrait; margin: 0; }';
     }
 
     function getPrescriptionBranding() {
@@ -3359,7 +3357,8 @@
         ${renderTextRow('Past Medical History', sections['Past Medical History'])}
         ${renderTextRow('Finding', sections.Finding, sectionDetails.Finding, 'Finding')}
         ${renderNotesRow(notesText)}
-        ${renderTextRow('Diagnosis', sections.Diagnosis)}
+        ${draft?.camp?.trim() ? `<p class="text-row"><strong>Camp:</strong> ${formatMultiline(draft.camp)}</p>` : ''}
+        ${renderTextRow('Diagnosis', sections.Diagnosis, sectionDetails.Diagnosis, 'Diagnosis')}
         ${renderTextRow('Investigation', sections.Investigation)}
 
         ${renderMedicineTable(medicineRows)}
@@ -3761,7 +3760,8 @@
       drawLabelledRow('Past Medical History', formatDetailedSelections(sections['Past Medical History']));
       drawLabelledRow('Finding', formatDetailedSelections(sections.Finding, sectionDetails.Finding, 'Finding'));
       drawLabelledRow('Notes', notesText);
-      drawLabelledRow('Diagnosis', formatDetailedSelections(sections.Diagnosis));
+      drawLabelledRow('Camp', draft?.camp || '');
+      drawLabelledRow('Diagnosis', formatDetailedSelections(sections.Diagnosis, sectionDetails.Diagnosis, 'Diagnosis'));
       drawLabelledRow('Investigation', formatDetailedSelections(sections.Investigation));
 
       // ---- medicine table ---------------------------------------------------
@@ -4073,7 +4073,8 @@
         sections: draft?.sections || {},
         sectionDetails: draft?.sectionDetails || {},
         medicineDetails: draft?.medicineDetails || {},
-        notes: draft?.notes || ''
+        notes: draft?.notes || '',
+        camp: draft?.camp || ''
       };
     }
 
@@ -4219,6 +4220,7 @@
         sectionDetails: details.sectionDetails || {},
         medicineDetails: details.medicineDetails || {},
         notes: details.notes || '',
+        camp: details.camp || '',
         fileName,
         storagePath: persistedStoragePath,
         previewImagePath,
@@ -4382,7 +4384,7 @@
 
         if (editPrescriptionBtn) {
           editPrescriptionBtn.hidden = false;
-          editPrescriptionBtn.dataset.editUrl = `prescription-growth-chart-dashboard.html?editId=${encodeURIComponent(saveId)}&patientId=${encodeURIComponent(patientId)}`;
+          editPrescriptionBtn.dataset.editUrl = `/emr/kid/prescription-growth-chart-dashboard?editId=${encodeURIComponent(saveId)}&patientId=${encodeURIComponent(patientId)}&resumeVitals=1`;
         }
 
         return savedPrescriptionRecord;
@@ -4829,6 +4831,19 @@
       editPrescriptionBtn.addEventListener('click', () => {
         const url = editPrescriptionBtn.dataset.editUrl;
         if (url) {
+          const record = getCurrentChartRecord();
+          const patientId = new URL(url, location.origin).searchParams.get('patientId');
+          let previous = {};
+          try {
+            previous = JSON.parse(sessionStorage.getItem('clinics:kid:sessionVitals') || '{}');
+            if (previous.patientId !== patientId) previous = {};
+            const values = Object.fromEntries(['weight', 'height', 'head', 'temp', 'pulse', 'respiratoryRate', 'spo2', 'systolic', 'diastolic']
+              .map(key => [key, record?.[key] ?? previous.values?.[key] ?? '']));
+            sessionStorage.setItem('clinics:kid:sessionVitals', JSON.stringify({
+              ...previous, patientId, values, editId: new URL(url, location.origin).searchParams.get('editId'),
+              measuredAt: previous.measuredAt || record?.measuredAt || record?.savedAt
+            }));
+          } catch (error) { console.warn('Unable to retain session vitals:', error); }
           window.location.href = url;
         }
       });
@@ -4847,6 +4862,14 @@
       preparedChartRecord = await rebuildChartPages(activeRecord);
       persistPreparedChartRecord(preparedChartRecord);
       buildPreviewHtml();
+      const patientId = getPatientIdFromUrl();
+      if (editPrescriptionBtn && patientId) {
+        const params = new URLSearchParams({ patientId, resumeVitals: '1' });
+        const editId = getEditIdFromUrl();
+        if (editId) params.set('editId', editId);
+        editPrescriptionBtn.dataset.editUrl = '/emr/kid/prescription-growth-chart-dashboard?' + params;
+        editPrescriptionBtn.hidden = false;
+      }
       ensurePrescriptionSaved().catch((error) => {
         console.warn(`Prescription auto-save failed: ${error.message}`);
       });
@@ -4921,11 +4944,43 @@
     });
   </script>
   <style>
+    @media print {
+      @page { size: A4 portrait; margin: 0; }
+      html body #prescription-print-root .rx-sheet {
+        box-sizing: border-box !important;
+        padding: var(--rx-margin-top, 38px) var(--rx-margin-right, 42px) var(--rx-margin-bottom, 38px) var(--rx-margin-left, 42px) !important;
+        width: 100% !important;
+        transform: none !important;
+      }
+    }
     @media screen and (max-width: 640px) {
-      .mini-chart-grid {
-        grid-template-columns: 1fr;
+      body:has(#preview-status) .mini-chart-grid {
+        grid-template-columns: repeat(var(--chart-columns, 3), minmax(0, 58mm)) !important;
       }
     }
   </style>
+  <script>
+    (() => {
+      const printButton = document.getElementById('print-pdf-btn');
+      let timer;
+      window.addEventListener('beforeprint', () => clearTimeout(timer));
+      printButton?.addEventListener('click', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (document.getElementById('print-fallback')) return;
+          const message = document.createElement('div');
+          message.id = 'print-fallback';
+          message.setAttribute('role', 'status');
+          message.textContent = 'If the print dialog did not open, download the PDF and print it from your device. ';
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = 'Download PDF';
+          button.addEventListener('click', () => document.getElementById('download-pdf-btn')?.click());
+          message.appendChild(button);
+          printButton.closest('.preview-workbar')?.insertAdjacentElement('afterend', message);
+        }, 1500);
+      }, true);
+    })();
+  </script>
 </body>
 </html>
