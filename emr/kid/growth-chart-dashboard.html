@@ -426,7 +426,8 @@
 
     input[type="text"],
     input[type="date"],
-    input[type="number"] {
+    input[type="number"],
+    #growth-notes {
       width: 100%;
       border: 1px solid var(--line);
       border-radius: 12px;
@@ -436,6 +437,8 @@
       background: var(--panel-strong);
       transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
     }
+    #growth-notes { resize: vertical; }
+    #growth-notes:focus-visible { outline: 2px solid var(--line); outline-offset: 2px; }
 
     input:focus {
       outline: none;
@@ -1202,6 +1205,10 @@
                   <span class="metric-helper">Body temperature in Celsius.</span>
                 </div>
               </div>
+            </div>
+            <div class="field" style="margin-top: 14px">
+              <label for="growth-notes">Free text notes</label>
+              <textarea id="growth-notes" name="notes" rows="3" placeholder="Add clinical notes"></textarea>
             </div>
           </section>
         </form>
@@ -1972,6 +1979,7 @@
           age: ageInput.value.trim()
         },
         vitals: getVitalsSummaryParts(),
+        notes: form.elements.notes.value.trim(),
         generatedAt: new Date().toLocaleString('en-IN')
       };
     }

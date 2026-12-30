@@ -582,6 +582,7 @@
             <div class="patient-item"><span>Age</span>${patientValue(patient.age)}</div>
             <div class="patient-item"><span>Vitals</span>${patientValue(vitals)}</div>
           </section>
+          ${record.notes ? `<section class="patient-item" style="white-space:pre-wrap; overflow-wrap:anywhere"><span>Free text notes</span>${escapeHtml(record.notes)}</section>` : ''}
           <div class="chart-grid ${pages.length === 1 ? 'single' : ''}" style="--chart-rows: ${Math.ceil(pages.length / 2)}">
             ${pages.map((page, index) => `
               <section class="chart-panel">

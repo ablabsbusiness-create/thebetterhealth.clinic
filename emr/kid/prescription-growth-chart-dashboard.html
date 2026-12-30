@@ -774,7 +774,8 @@
 
     input[type="text"],
     input[type="date"],
-    input[type="number"] {
+    input[type="number"],
+    #vitals-notes {
       width: 100%;
       border: 1px solid var(--line);
       border-radius: 12px;
@@ -784,6 +785,8 @@
       background: var(--panel-strong);
       transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
     }
+    #vitals-notes { resize: vertical; }
+    #vitals-notes:focus-visible { outline: 2px solid var(--brand-strong); outline-offset: 2px; }
 
     input:focus {
       outline: none;
@@ -1430,7 +1433,7 @@
         linear-gradient(180deg, rgba(255, 255, 255, 0.985), rgba(248, 252, 249, 0.975));
       border: 1px solid rgba(215, 226, 217, 0.95);
       box-shadow: 0 28px 70px rgba(16, 25, 19, 0.24);
-      overflow: hidden;
+      overflow-y: auto;
       display: grid;
     }
 
@@ -1459,12 +1462,60 @@
       display: grid;
       gap: 6px;
       min-height: 0;
-      overflow: hidden;
+      overflow: visible;
       border-radius: 20px;
       background: linear-gradient(180deg, rgba(251, 253, 251, 0.92), rgba(244, 249, 245, 0.9));
       border: 1px solid rgba(220, 232, 223, 0.9);
       padding: 8px;
     }
+
+    .record-entry-form {
+      display: grid;
+      gap: 14px;
+      padding: 16px;
+      border: 1px solid #d6e3d8;
+      border-radius: 16px;
+      background: #fff;
+    }
+    .record-entry-head, .record-entry-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .record-entry-head h3 { margin: 0; font-size: 20px; }
+    .record-entry-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+      gap: 12px;
+    }
+    .record-entry-form label {
+      display: grid;
+      gap: 6px;
+      min-width: 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .record-entry-form input, .record-entry-form textarea, .record-grid-note {
+      box-sizing: border-box;
+      width: 100%;
+      min-width: 0;
+      padding: 9px 10px;
+      border: 1px solid #b9cdbd;
+      border-radius: 9px;
+      background: #fff;
+      color: var(--ink);
+      font: inherit;
+    }
+    .record-entry-form input, .record-entry-form textarea { font-weight: 400; }
+    .record-entry-form textarea, .record-grid-note { resize: vertical; }
+    .record-entry-form :is(input, textarea):focus-visible, .record-grid-note:focus-visible {
+      outline: 2px solid var(--brand-strong);
+      outline-offset: 2px;
+    }
+    .record-entry-form [role="status"] { margin: 0; font-size: 13px; }
 
     .record-modal-actions {
       margin-top: 20px;
@@ -2562,6 +2613,10 @@
                   </section>
                 </div>
               </div>
+              <div class="field field-full">
+                <label for="vitals-notes">Free text notes</label>
+                <textarea id="vitals-notes" rows="3" placeholder="Add clinical notes for this visit"></textarea>
+              </div>
             </div>
           </section>
 
@@ -3565,6 +3620,14 @@
                     ${visibleEntries.map((entry) => buildRecordGridCell(entry, metric)).join('')}
                   </tr>
                 `).join('')}
+                ${visibleEntries.length ? `
+                  <tr>
+                    <th scope="row">Free text notes</th>
+                    ${visibleEntries.map(entry => `<td><textarea class="record-grid-note" rows="3"
+                      aria-label="Notes for ${escapeHtml(formatHistoryDateHeader(entry))}"
+                      data-record-inline-note data-history-entry="${escapeHtml(getHistoryEntryKey(entry))}">${escapeHtml(entry.notes || '')}</textarea></td>`).join('')}
+                  </tr>
+                ` : ''}
               </tbody>
             </table>
           </div>
@@ -3578,13 +3641,17 @@
 
       recordModal.innerHTML = `
         <div class="record-modal-body">
-          <div class="record-grid-toolbar">
-            <button type="button" class="btn-secondary" data-close-record>Close</button>
-            <label>Add vitals for date <input id="new-vitals-date" type="date" max="${formatDateInputValue()}" value="${formatDateInputValue()}"></label>
-            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0">
-              ${RECORD_MODAL_METRICS.map(metric => `<label>${escapeHtml(metric.label)}<input type="number" min="0" step="0.01" data-new-vital="${metric.key}" style="width:100%"></label>`).join('')}
+          <div class="record-entry-form">
+            <div class="record-entry-head">
+              <h3>Add dated vitals</h3>
+              <button type="button" class="btn-secondary" data-close-record>Close</button>
             </div>
-            <button type="button" class="btn-primary" data-save-new-vitals>Save dated vitals</button>
+            <label>Vitals date <input id="new-vitals-date" type="date" max="${formatDateInputValue()}" value="${formatDateInputValue()}"></label>
+            <div class="record-entry-grid">
+              ${RECORD_MODAL_METRICS.map(metric => `<label>${escapeHtml(metric.label)}<input type="number" min="0" step="0.01" data-new-vital="${metric.key}"></label>`).join('')}
+            </div>
+            <label>Free text notes <textarea id="new-vitals-notes" rows="3" placeholder="Add notes for this date"></textarea></label>
+            <div class="record-entry-actions"><button type="button" class="btn-primary" data-save-new-vitals>Save dated vitals</button></div>
             <p role="status" id="new-vitals-status"></p>
           </div>
           ${entries.length ? bodyMarkup : '<p>No previous vitals yet.</p>'}
@@ -3625,6 +3692,15 @@
         }
 
         setMeasurementMetricValue(entry, metricKey, input.value);
+      });
+      recordModal.querySelectorAll('[data-record-inline-note]').forEach((input) => {
+        const key = input.dataset.historyEntry || '';
+        let entry = entriesByKey.get(key) || draftEntriesByKey.get(key);
+        if (!entry && key.startsWith('draft:') && input.value.trim()) {
+          entry = createDraftMeasurementEntry(key.replace(/^draft:/, ''));
+          draftEntriesByKey.set(key, entry);
+        }
+        if (entry) entry.notes = input.value.trim();
       });
 
       const nextEntries = normalizeGrowthHistory([...entriesByKey.values(), ...draftEntriesByKey.values()]);
@@ -4116,6 +4192,7 @@
     }
 
     function loadHistoryEntryIntoForm(entry) {
+      document.getElementById('vitals-notes').value = entry.notes || '';
       metricInputs.weight.value = entry.weight || '';
       metricInputs.height.value = getMeasurementMetricValue(entry, 'height');
       metricInputs.head.value = getMeasurementMetricValue(entry, 'head');
@@ -4139,6 +4216,7 @@
     }
 
     function clearMeasurementInputs() {
+      document.getElementById('vitals-notes').value = '';
       Object.values(metricInputs).forEach((input) => {
         input.value = '';
       });
@@ -4169,6 +4247,7 @@
         savedAtIso,
         expiresAtIso: new Date(Date.now() + VITALS_DRAFT_TTL_MS).toISOString(),
         measuredAt: measuredAt.toISOString(),
+        notes: document.getElementById('vitals-notes').value.trim(),
         values: Object.fromEntries(
           Object.entries(metricInputs).map(([metricKey, input]) => [metricKey, input.value])
         )
@@ -4176,8 +4255,8 @@
     }
 
     function hasVitalsDraftValues(draft) {
-      return Boolean(draft?.values)
-        && Object.values(draft.values).some((value) => String(value || '').trim());
+      return Boolean(String(draft?.notes || '').trim())
+        || (Boolean(draft?.values) && Object.values(draft.values).some((value) => String(value || '').trim()));
     }
 
     function getDraftTimestamp(draft) {
@@ -4347,6 +4426,7 @@
       Object.entries(metricInputs).forEach(([metricKey, input]) => {
         input.value = draft.values?.[metricKey] || '';
       });
+      document.getElementById('vitals-notes').value = draft.notes || '';
       setSelectedMeasurementDate(draft.measuredAt || new Date(), { refresh: false, autosave: false });
       isRestoringVitalsDraft = false;
       updatePreview();
@@ -4794,6 +4874,7 @@
         ageRecordedAt: ageSnapshot.ageRecordedAt || now.toISOString(),
         source: 'prescription-growth-chart'
       };
+      measurementEntry.notes = document.getElementById('vitals-notes').value.trim();
       if (includeChart && latestChartPdfUploadResult?.ok) {
         measurementEntry.chartPdfDownloadURL = latestChartPdfUploadResult.downloadURL;
         measurementEntry.chartPdfStoragePath = latestChartPdfUploadResult.storagePath;
@@ -5784,6 +5865,7 @@
     }
 
     let chartRefreshTimer = 0;
+    document.getElementById('vitals-notes').addEventListener('input', saveVitalsDraft);
     Object.values(metricInputs).forEach((input) => {
       input.addEventListener('input', () => {
         updatePreview();
@@ -5981,9 +6063,10 @@
           const date = document.getElementById('new-vitals-date').value;
           const patientId = patientIdInput.value.trim().toUpperCase();
           const values = [...recordModal.querySelectorAll('[data-new-vital]')];
+          const notes = document.getElementById('new-vitals-notes').value.trim();
           if (!date || date > formatDateInputValue() || !patientId || !db ||
-              !values.some(input => input.value !== '') || values.some(input => !input.checkValidity())) {
-            status.textContent = 'Select a valid past or current date and enter at least one valid vital.';
+              (!values.some(input => input.value !== '') && !notes) || values.some(input => !input.checkValidity())) {
+            status.textContent = 'Select a valid past or current date and enter a vital or note.';
             return;
           }
           saveNew.disabled = true;
@@ -5995,6 +6078,7 @@
             entry.episodeId = buildConsultationEpisodeId(patientId, new Date(entry.measuredAt));
             const existing = history.find(item => item.episodeId === entry.episodeId);
             if (existing) Object.assign(entry, existing);
+            if (notes) entry.notes = notes;
             values.forEach(input => { if (input.value !== '') setMeasurementMetricValue(entry, input.dataset.newVital, input.value); });
             const next = normalizeGrowthHistory([entry, ...history.filter(item => item.episodeId !== entry.episodeId)]);
             await setDoc(doc(db, FIREBASE_COLLECTIONS.patients, patientId), {
@@ -6046,7 +6130,7 @@
           return;
         }
 
-        const input = event.target.closest('[data-record-inline-edit]');
+        const input = event.target.closest('[data-record-inline-edit], [data-record-inline-note]');
         if (!input) {
           return;
         }

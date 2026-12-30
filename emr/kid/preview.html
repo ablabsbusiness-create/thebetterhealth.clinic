@@ -776,16 +776,15 @@
 
     .rx-footer {
       display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-      gap: 18px;
+      align-items: flex-start;
+      gap: 3px;
       /* The footer follows the growth charts after a short gap rather than
          being pushed to the bottom of the page with margin-top:auto. Any
          leftover height on a short prescription is now blank paper below the
          signature instead of a long gap in the middle of the sheet. */
       margin-top: 8px;
       padding-top: 0;
-      flex-direction: row;
+      flex-direction: column;
       text-align: left;
       font-size: calc(var(--rx-fs-chrome) * 0.714);
       line-height: 1.15;
@@ -797,15 +796,23 @@
     }
 
     .footer-address {
-      width: 45%;
-      flex: 0 0 45%;
-      max-width: 45%;
+      width: 100%;
       text-align: left;
       font-size: calc(var(--rx-fs-chrome) * 0.643);
       line-height: 1.18;
     }
 
-    .rx-footer.is-footer-right .footer-address { text-align: right; }
+    .rx-footer.is-footer-right {
+      flex-direction: row;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 18px;
+    }
+    .rx-footer.is-footer-right .footer-address {
+      width: 45%;
+      flex: 0 0 45%;
+      text-align: right;
+    }
 
     .signature-line {
       width: 160px;
@@ -1846,7 +1853,7 @@
       clinicTitle: 'The Better Health Clinic',
       clinicAddress: 'The Better Health Clinic - Paediatrician #118, 5th Cross, Omkar Nagar Akere, Bannerghatta road 560076 Bengaluru Karnataka',
       doctorName: 'Dr. Gunda Srinivas',
-      doctorDetails: 'MBBS, DCH, DNB - Paediatrics, PGDDN, FPEM\n71826',
+      doctorDetails: '',
       footerText: 'The Better Health Clinic - Paediatrician #118, 5th Cross, Omkar Nagar Akere,\nBannerghatta road 560076 Bengaluru Karnataka',
       prescriptionLanguage: 'English',
       prescriptionFontFamily: 'Arial',
@@ -2064,6 +2071,10 @@
         ...(saved && typeof saved === 'object' ? saved : {}),
         ...normalizePrescriptionLayout(saved)
       };
+    }
+
+    function printableDoctorDetails(value) {
+      return String(value || '').replace(/MBBS,\s*DCH,\s*DNB\s*-\s*Paediatrics,\s*PGDDN,\s*FPEM(?:\s*71826)?/gi, '').trim();
     }
 
     function cachePrescriptionBranding(settings) {
@@ -3332,7 +3343,7 @@
           </div>
           <div class="doctor-block">
             <strong>${escapeHtml(branding.doctorName)}</strong>
-            ${formatMultiline(branding.doctorDetails)}
+            ${formatMultiline(printableDoctorDetails(branding.doctorDetails))}
           </div>
         </header>
 
@@ -3378,7 +3389,7 @@
           <div>
             ${signatureHtml}
             <strong>${escapeHtml(branding.doctorName)}</strong><br>
-            ${formatMultiline(branding.doctorDetails)}
+            ${formatMultiline(printableDoctorDetails(branding.doctorDetails))}
           </div>
           ${branding.footerText && branding.footerText.trim()
             ? `<div class="footer-address">${formatMultiline(branding.footerText)}</div>`
@@ -3598,10 +3609,27 @@
       const layout = normalizePrescriptionLayout(branding);
       const base = layout.prescriptionFontSize;
       const margins = layout.prescriptionMarginsCm;
-      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const outputPdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
       const font = embeddedFont
-        ? registerPdfEmbeddedFont(pdf, embeddedFont)
+        ? registerPdfEmbeddedFont(outputPdf, embeddedFont)
         : getPdfFontName(layout.prescriptionFontFamily);
+      // Measure at the configured type size, then replay the drawing on one A4 page.
+      // Horizontal anchors stay fixed so the configured margins and footer alignment survive fitting.
+      const commands = [];
+      const recorded = new Set(['text', 'rect', 'line', 'circle', 'addImage', 'setFont', 'setFontSize', 'setDrawColor', 'setFillColor', 'setLineWidth']);
+      const pdf = new Proxy(outputPdf, {
+        get(target, key) {
+          if (recorded.has(key)) {
+            return (...args) => {
+              commands.push([key, args]);
+              if (key === 'setFont' || key === 'setFontSize') target[key](...args);
+              return target;
+            };
+          }
+          const value = target[key];
+          return typeof value === 'function' ? value.bind(target) : value;
+        }
+      });
 
       const pageWidth = pdf.internal.pageSize.getWidth();
       const pageHeight = pdf.internal.pageSize.getHeight();
@@ -3636,12 +3664,7 @@
         pdf.setFontSize(size);
       };
 
-      const ensureSpace = (needed) => {
-        if (y + needed > pageBottom) {
-          pdf.addPage('a4', 'portrait');
-          y = top;
-        }
-      };
+      const ensureSpace = () => {};
 
       const baseline = (size) => y + size * PT_TO_MM;
 
@@ -3699,7 +3722,7 @@
         y = headerTop + (SIZE.clinicTitle - SIZE.doctorName) * PT_TO_MM;
         const rightX = left + contentWidth;
         drawParagraph(branding.doctorName, rightX, SIZE.doctorName, 'bold', contentWidth * 0.42, 'right');
-        drawParagraph(branding.doctorDetails, rightX, SIZE.doctorDetails, 'normal', contentWidth * 0.42, 'right');
+        drawParagraph(printableDoctorDetails(branding.doctorDetails), rightX, SIZE.doctorDetails, 'normal', contentWidth * 0.42, 'right');
 
         y = Math.max(leftBottom, y) + 2;
         pdf.setDrawColor(119);
@@ -3819,14 +3842,6 @@
           const freqHeight = freqLines.length * lh(SIZE.table) + foodLines.length * lh(SIZE.sub);
           const otherHeight = Math.max(freqHeight, durLines.length * lh(SIZE.table), remarkLines.length * lh(SIZE.table));
           const rowHeight = Math.max(nameHeight, qtyHeight, otherHeight) + 2.6;
-
-          // Keep the row whole: start a new page and repeat the head rather
-          // than splitting a medicine across the break.
-          if (y + rowHeight > pageBottom) {
-            pdf.addPage('a4', 'portrait');
-            y = top;
-            drawTableHead();
-          }
 
           pdf.setDrawColor(150);
           pdf.setLineWidth(0.2);
@@ -3954,7 +3969,7 @@
       // Keep the signature block together, immediately after the charts.
       setFont(SIZE.footer, 'normal');
       const footerLines = Math.max(
-        pdf.splitTextToSize([branding.doctorName, branding.doctorDetails].filter(Boolean).join('\n'), contentWidth * 0.5).length,
+        pdf.splitTextToSize([branding.doctorName, printableDoctorDetails(branding.doctorDetails)].filter(Boolean).join('\n'), contentWidth * 0.5).length,
         branding.footerText ? pdf.splitTextToSize(branding.footerText, contentWidth * 0.45).length : 0
       );
       const footerHeight = 3 + (branding.signatureDataUrl ? signatureHeight + 1 : 7.5) + footerLines * lh(SIZE.footer);
@@ -3977,44 +3992,51 @@
       }
       const footerTextTop = y;
       drawParagraph(branding.doctorName, left, SIZE.footer, 'bold', contentWidth * 0.5);
-      drawParagraph(branding.doctorDetails, left, SIZE.footer, 'normal', contentWidth * 0.5);
+      drawParagraph(printableDoctorDetails(branding.doctorDetails), left, SIZE.footer, 'normal', contentWidth * 0.5);
       const footerRightBottom = y;
-      y = footerTextTop + (SIZE.footer - SIZE.footerAddress) * PT_TO_MM;
       const footerRight = layout.prescriptionFooterAlignment === 'right';
-      drawParagraph(branding.footerText, footerRight ? rightEdge : rightEdge - contentWidth * 0.45, SIZE.footerAddress, 'normal', contentWidth * 0.45, footerRight ? 'right' : undefined);
+      y = footerRight ? footerTextTop + (SIZE.footer - SIZE.footerAddress) * PT_TO_MM : footerRightBottom + 1;
+      drawParagraph(branding.footerText, footerRight ? rightEdge : left, SIZE.footerAddress, 'normal', contentWidth * (footerRight ? 0.45 : 1), footerRight ? 'right' : 'left');
       y = Math.max(footerRightBottom, y);
 
-      return pdf;
+      const scale = Math.min(1, (pageBottom - top) / Math.max(1, y - top + 1));
+      const scaleY = value => top + (value - top) * scale;
+      for (const [method, args] of commands) {
+        const a = [...args];
+        if (method === 'text') a[2] = scaleY(a[2]);
+        else if (method === 'rect') { a[1] = scaleY(a[1]); a[3] *= scale; }
+        else if (method === 'line') { a[1] = scaleY(a[1]); a[3] = scaleY(a[3]); }
+        else if (method === 'circle') { a[1] = scaleY(a[1]); a[2] *= scale; }
+        else if (method === 'addImage') {
+          a[3] = scaleY(a[3]);
+          if (a[2] !== left) a[2] += a[4] * (1 - scale) / 2;
+          a[4] *= scale;
+          a[5] *= scale;
+        }
+        else if (method === 'setFontSize' || method === 'setLineWidth') a[0] *= scale;
+        if (method === 'addImage') {
+          try { outputPdf[method](...a); }
+          catch (error) { console.warn('Unable to place image in PDF: ' + error.message); }
+        } else {
+          outputPdf[method](...a);
+        }
+      }
+      return outputPdf;
     }
 
     function buildPdfFromCanvas(canvas) {
       const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
       const pageWidth = pdf.internal.pageSize.getWidth();
       const pageHeight = pdf.internal.pageSize.getHeight();
-
-      // Always scale to the page width and let anything taller than A4 run on
-      // to the next page. Fitting the height as well shrank long prescriptions
-      // down to unreadable text with wide empty margins.
-      const imageWidthMm = pageWidth;
-      const imageHeightMm = (canvas.height / canvas.width) * pageWidth;
+      const scale = Math.min(pageWidth / canvas.width, pageHeight / canvas.height);
+      const imageWidthMm = canvas.width * scale;
+      const imageHeightMm = canvas.height * scale;
 
       // PNG, not JPEG: the sheet is text and hairlines, and JPEG blocking
       // shows up as fuzzy letters and halos once it is printed.
       const imageData = canvas.toDataURL('image/png');
 
-      // Sub-millimetre overhang is rounding from the capture size, not content.
-      const PAGE_BREAK_TOLERANCE_MM = 1;
-      let renderedMm = 0;
-
-      while (renderedMm === 0 || imageHeightMm - renderedMm > PAGE_BREAK_TOLERANCE_MM) {
-        if (renderedMm > 0) {
-          pdf.addPage('a4', 'portrait');
-        }
-
-        // Shift the full-height image up so the next slice lands on this page.
-        pdf.addImage(imageData, 'PNG', 0, -renderedMm, imageWidthMm, imageHeightMm, undefined, 'FAST');
-        renderedMm += pageHeight;
-      }
+      pdf.addImage(imageData, 'PNG', (pageWidth - imageWidthMm) / 2, 0, imageWidthMm, imageHeightMm, undefined, 'FAST');
 
       return pdf;
     }
