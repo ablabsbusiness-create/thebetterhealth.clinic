@@ -1514,6 +1514,30 @@
           <span class="status-dot"></span>Preparing preview...
         </div>
         <div class="preview-actions">
+          <a id="preview-back-link" class="btn-ghost" href="/emr/kid/prescription">Back to prescription</a>
+          <script>
+            (() => {
+              const link = document.getElementById('preview-back-link');
+              const params = new URLSearchParams(location.search);
+              if (params.has('settingsPreview')) {
+                link.href = '/emr/kid/settings';
+                link.textContent = 'Back to settings';
+                link.addEventListener('click', (event) => {
+                  if (document.referrer && new URL(document.referrer).origin === location.origin &&
+                      /^\/emr\/kid\/settings(?:\.html)?$/.test(new URL(document.referrer).pathname)) {
+                    event.preventDefault();
+                    history.back();
+                  }
+                });
+              } else {
+                const target = new URL(link.href);
+                for (const key of ['patientId', 'editId']) {
+                  if (params.has(key)) target.searchParams.set(key, params.get(key));
+                }
+                link.href = target.href;
+              }
+            })();
+          </script>
             <a id="enter-clinic-link" class="nav-link nav-enter-clinic" href="/emr/kid/search" aria-disabled="true">Enter Clinic</a>
           <button id="download-pdf-btn" class="btn-primary" type="button">Download PDF</button>
           <button id="whatsapp-btn" class="btn-whatsapp" type="button">WhatsApp</button>
@@ -1807,6 +1831,7 @@
     const LOCAL_PRESCRIPTION_HISTORY_KEY = clinicStorageKey('savedPrescriptionHistory');
     const PRINT_HEADER_MODE_STORAGE_KEY = clinicStorageKey('previewPrintWithHeader');
     const PRESCRIPTION_BRANDING_STORAGE_KEY = clinicStorageKey('prescriptionBrandingSettings');
+    const PRESCRIPTION_BRANDING_PENDING_KEY = clinicStorageKey('prescriptionBrandingPending');
     // Per-patient, matching how prescription.html writes it.
     const MEDICINE_DETAIL_STORAGE_PREFIX = clinicStorageKey('prescriptionMedicineDetails');
     const PRESCRIPTION_BRANDING_DOC_PATH = [CLINIC_FIREBASE_NAMESPACE, 'clinicSettings', 'prescriptionBranding'];
@@ -2069,7 +2094,7 @@
       // Opened from Settings' "Preview RX": show the choices the doctor is
       // trying out. Reading the cloud here replaced them with the saved
       // values, so every font looked like whatever was last saved.
-      if (!db || new URLSearchParams(window.location.search).has('settingsPreview')) {
+      if (!db || localStorage.getItem(PRESCRIPTION_BRANDING_PENDING_KEY)) {
         return cachedBranding;
       }
 
@@ -2083,6 +2108,9 @@
         let snapshot = await getDoc(doc(db, ...CLINIC_SETTINGS_DOC_PATH));
         if (!snapshot.exists()) {
           snapshot = await getDoc(doc(db, ...PRESCRIPTION_BRANDING_DOC_PATH));
+        }
+        if (localStorage.getItem(PRESCRIPTION_BRANDING_PENDING_KEY)) {
+          return cachePrescriptionBranding(readJson(PRESCRIPTION_BRANDING_STORAGE_KEY, cachedBranding));
         }
         if (!snapshot.exists()) {
           return cachedBranding;

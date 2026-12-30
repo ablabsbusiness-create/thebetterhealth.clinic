@@ -1002,6 +1002,28 @@
           <span class="status-dot"></span>Preparing preview...
         </div>
         <div class="preview-actions">
+          <a id="preview-back-link" class="btn-ghost" href="/emr/lungs/prescription">Back to prescription</a>
+          <script>
+            (() => {
+              const link = document.getElementById('preview-back-link');
+              const params = new URLSearchParams(location.search);
+              if (params.has('settingsPreview')) {
+                link.href = '/emr/lungs/settings';
+                link.textContent = 'Back to settings';
+                link.addEventListener('click', (event) => {
+                  if (document.referrer && new URL(document.referrer).origin === location.origin &&
+                      /^\/emr\/lungs\/settings(?:\.html)?$/.test(new URL(document.referrer).pathname)) {
+                    event.preventDefault();
+                    history.back();
+                  }
+                });
+              } else if (params.has('patientId')) {
+                const target = new URL(link.href);
+                target.searchParams.set('patientId', params.get('patientId'));
+                link.href = target.href;
+              }
+            })();
+          </script>
           <a id="enter-clinic-link" class="nav-link nav-enter-clinic" href="search" aria-disabled="true">Enter Clinic</a>
           <button id="download-pdf-btn" class="btn-primary" type="button">Download PDF</button>
           <button id="whatsapp-btn" class="btn-whatsapp" type="button">WhatsApp</button>
@@ -1048,8 +1070,8 @@
   </script>
 
   <script type="module">
-    import html2canvas from 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/+esm';
-    import { jsPDF } from 'https://cdn.jsdelivr.net/npm/jspdf@3.0.3/+esm';
+    import html2canvas from 'html2canvas';
+    import { jsPDF } from 'jspdf';
     import { arrayUnion, doc, getDoc, increment, serverTimestamp, setDoc, writeBatch } from 'https://www.gstatic.com/firebasejs/12.7.0/firebase-firestore.js';
     import { getDownloadURL, getMetadata, ref, uploadBytes } from 'https://www.gstatic.com/firebasejs/12.7.0/firebase-storage.js';
     import { db, storage } from './lib/firebase-init.js';
@@ -1110,8 +1132,8 @@
     const PRINT_HEADER_MODE_STORAGE_KEY = clinicStorageKey('previewPrintWithHeader');
     const PRINT_HEADER_GAP_STORAGE_KEY = clinicStorageKey('previewPrintHeaderGapCm');
     const PRESCRIPTION_BRANDING_STORAGE_KEY = clinicStorageKey('prescriptionBrandingSettings');
+    const PRESCRIPTION_BRANDING_PENDING_KEY = clinicStorageKey('prescriptionBrandingPending');
     const PRESCRIPTION_BRANDING_CACHED_AT_KEY = clinicStorageKey('prescriptionBrandingCachedAt');
-    const PRESCRIPTION_BRANDING_TTL_MS = 24 * 60 * 60 * 1000;
     const MEDICINE_DETAIL_STORAGE_KEY = clinicStorageKey('prescriptionMedicineDetails');
     const PRESCRIPTION_BRANDING_DOC_PATH = [CLINIC_FIREBASE_NAMESPACE, 'clinicSettings', 'prescriptionBranding'];
     const CLINIC_SETTINGS_DOC_PATH = [CLINIC_FIREBASE_NAMESPACE, 'clinicSettings', 'settings'];
@@ -1293,12 +1315,7 @@
         return activePrescriptionBranding;
       }
       cachePrescriptionBranding(cachedBranding);
-      if (!db || new URLSearchParams(window.location.search).has('settingsPreview')) {
-        return cachedBranding;
-      }
-
-      const cachedAt = Number(localStorage.getItem(PRESCRIPTION_BRANDING_CACHED_AT_KEY) || 0);
-      if (cachedAt && Date.now() - cachedAt < PRESCRIPTION_BRANDING_TTL_MS) {
+      if (!db || localStorage.getItem(PRESCRIPTION_BRANDING_PENDING_KEY)) {
         return cachedBranding;
       }
 
@@ -1306,6 +1323,9 @@
         let snapshot = await getDoc(doc(db, ...CLINIC_SETTINGS_DOC_PATH));
         if (!snapshot.exists()) {
           snapshot = await getDoc(doc(db, ...PRESCRIPTION_BRANDING_DOC_PATH));
+        }
+        if (localStorage.getItem(PRESCRIPTION_BRANDING_PENDING_KEY)) {
+          return cachePrescriptionBranding(readJson(PRESCRIPTION_BRANDING_STORAGE_KEY, cachedBranding));
         }
         if (!snapshot.exists()) {
           return cachedBranding;

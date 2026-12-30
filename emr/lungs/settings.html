@@ -1474,6 +1474,7 @@
     const FIREBASE_STORAGE_LABEL = '2.5 GB';
     const PRINT_HEADER_GAP_STORAGE_KEY = clinicStorageKey('previewPrintHeaderGapCm');
     const PRESCRIPTION_BRANDING_STORAGE_KEY = clinicStorageKey('prescriptionBrandingSettings');
+    const PRESCRIPTION_BRANDING_PENDING_KEY = clinicStorageKey('prescriptionBrandingPending');
     const PRESCRIPTION_BRANDING_CACHED_AT_KEY = clinicStorageKey('prescriptionBrandingCachedAt');
     const CLINIC_DOC_PATH = CLINIC_FIREBASE_NAMESPACE.split('/');
     const PRESCRIPTION_BRANDING_DOC_PATH = [CLINIC_FIREBASE_NAMESPACE, 'clinicSettings', 'prescriptionBranding'];
@@ -1750,6 +1751,10 @@
       const cachedSettings = readBrandingSettings();
       populateBrandingForm(cachedSettings);
 
+      if (localStorage.getItem(PRESCRIPTION_BRANDING_PENDING_KEY)) {
+        if (brandingSettingStatus) brandingSettingStatus.textContent = 'Local settings have not been confirmed by the cloud. Save again to retry.';
+        return cachedSettings;
+      }
       if (!db) {
         if (brandingSettingStatus) {
           brandingSettingStatus.textContent = localStorage.getItem(PRESCRIPTION_BRANDING_STORAGE_KEY)
@@ -1840,11 +1845,18 @@
     }
 
     async function saveBrandingSettings(message = 'Branding saved', overrideSettings = null) {
+      layoutEdited = true;
       const nextSettings = cacheBrandingSettings(overrideSettings || collectBrandingForm());
       populateBrandingForm(nextSettings);
 
       if (db) {
+        const pendingId = String(Date.now()) + '-' + Math.random();
+        localStorage.setItem(PRESCRIPTION_BRANDING_PENDING_KEY, pendingId);
+        if (brandingSettingStatus) brandingSettingStatus.textContent = 'Saved locally. Waiting for cloud confirmation...';
         await saveClinicSettingsToCloud(nextSettings);
+        if (localStorage.getItem(PRESCRIPTION_BRANDING_PENDING_KEY) === pendingId) {
+          localStorage.removeItem(PRESCRIPTION_BRANDING_PENDING_KEY);
+        }
         showCloudSavePopup(message);
       } else if (message.includes('cloud records')) {
         message = message
@@ -2058,7 +2070,7 @@
         const url = new URL('/emr/lungs/preview', window.location.origin);
         url.searchParams.set('settingsPreview', '1');
         url.hash = encodeURIComponent(JSON.stringify(collectPrescriptionLayoutForm()));
-        window.open(url.toString(), '_blank', 'noopener,noreferrer');
+        window.location.assign(url.toString());
       });
     }
 
