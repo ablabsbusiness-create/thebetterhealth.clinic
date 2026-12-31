@@ -774,8 +774,7 @@
 
     input[type="text"],
     input[type="date"],
-    input[type="number"],
-    #vitals-notes {
+    input[type="number"] {
       width: 100%;
       border: 1px solid var(--line);
       border-radius: 12px;
@@ -785,8 +784,6 @@
       background: var(--panel-strong);
       transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
     }
-    #vitals-notes { resize: vertical; }
-    #vitals-notes:focus-visible { outline: 2px solid var(--brand-strong); outline-offset: 2px; }
 
     input:focus {
       outline: none;
@@ -1500,7 +1497,7 @@
       font-weight: 700;
       color: var(--ink);
     }
-    .record-entry-form input, .record-entry-form textarea, .record-grid-note {
+    .record-entry-form input {
       box-sizing: border-box;
       width: 100%;
       min-width: 0;
@@ -1511,9 +1508,8 @@
       color: var(--ink);
       font: inherit;
     }
-    .record-entry-form input, .record-entry-form textarea { font-weight: 400; }
-    .record-entry-form textarea, .record-grid-note { resize: vertical; }
-    .record-entry-form :is(input, textarea):focus-visible, .record-grid-note:focus-visible {
+    .record-entry-form input { font-weight: 400; }
+    .record-entry-form input:focus-visible {
       outline: 2px solid var(--brand-strong);
       outline-offset: 2px;
     }
@@ -2615,10 +2611,6 @@
                   </section>
                 </div>
               </div>
-              <div class="field field-full">
-                <label for="vitals-notes">Free text notes</label>
-                <textarea id="vitals-notes" rows="3" placeholder="Add clinical notes for this visit"></textarea>
-              </div>
             </div>
           </section>
 
@@ -3622,14 +3614,6 @@
                     ${visibleEntries.map((entry) => buildRecordGridCell(entry, metric)).join('')}
                   </tr>
                 `).join('')}
-                ${visibleEntries.length ? `
-                  <tr>
-                    <th scope="row">Free text notes</th>
-                    ${visibleEntries.map(entry => `<td><textarea class="record-grid-note" rows="3"
-                      aria-label="Notes for ${escapeHtml(formatHistoryDateHeader(entry))}"
-                      data-record-inline-note data-history-entry="${escapeHtml(getHistoryEntryKey(entry))}">${escapeHtml(entry.notes || '')}</textarea></td>`).join('')}
-                  </tr>
-                ` : ''}
               </tbody>
             </table>
           </div>
@@ -3694,16 +3678,6 @@
 
         setMeasurementMetricValue(entry, metricKey, input.value);
       });
-      recordModal.querySelectorAll('[data-record-inline-note]').forEach((input) => {
-        const key = input.dataset.historyEntry || '';
-        let entry = entriesByKey.get(key) || draftEntriesByKey.get(key);
-        if (!entry && key.startsWith('draft:') && input.value.trim()) {
-          entry = createDraftMeasurementEntry(key.replace(/^draft:/, ''));
-          draftEntriesByKey.set(key, entry);
-        }
-        if (entry) entry.notes = input.value.trim();
-      });
-
       const nextEntries = normalizeGrowthHistory([...entriesByKey.values(), ...draftEntriesByKey.values()]);
       const latestEntry = nextEntries[0] || null;
 
@@ -4193,7 +4167,6 @@
     }
 
     function loadHistoryEntryIntoForm(entry) {
-      document.getElementById('vitals-notes').value = entry.notes || '';
       metricInputs.weight.value = entry.weight || '';
       metricInputs.height.value = getMeasurementMetricValue(entry, 'height');
       metricInputs.head.value = getMeasurementMetricValue(entry, 'head');
@@ -4217,7 +4190,6 @@
     }
 
     function clearMeasurementInputs() {
-      document.getElementById('vitals-notes').value = '';
       Object.values(metricInputs).forEach((input) => {
         input.value = '';
       });
@@ -4248,7 +4220,6 @@
         savedAtIso,
         expiresAtIso: new Date(Date.now() + VITALS_DRAFT_TTL_MS).toISOString(),
         measuredAt: measuredAt.toISOString(),
-        notes: document.getElementById('vitals-notes').value.trim(),
         values: Object.fromEntries(
           Object.entries(metricInputs).map(([metricKey, input]) => [metricKey, input.value])
         )
@@ -4256,8 +4227,7 @@
     }
 
     function hasVitalsDraftValues(draft) {
-      return Boolean(String(draft?.notes || '').trim())
-        || (Boolean(draft?.values) && Object.values(draft.values).some((value) => String(value || '').trim()));
+      return Boolean(draft?.values) && Object.values(draft.values).some((value) => String(value || '').trim());
     }
 
     function getDraftTimestamp(draft) {
@@ -4427,7 +4397,6 @@
       Object.entries(metricInputs).forEach(([metricKey, input]) => {
         input.value = draft.values?.[metricKey] || '';
       });
-      document.getElementById('vitals-notes').value = draft.notes || '';
       setSelectedMeasurementDate(draft.measuredAt || new Date(), { refresh: false, autosave: false });
       isRestoringVitalsDraft = false;
       updatePreview();
@@ -4875,7 +4844,6 @@
         ageRecordedAt: ageSnapshot.ageRecordedAt || now.toISOString(),
         source: 'prescription-growth-chart'
       };
-      measurementEntry.notes = document.getElementById('vitals-notes').value.trim();
       if (includeChart && latestChartPdfUploadResult?.ok) {
         measurementEntry.chartPdfDownloadURL = latestChartPdfUploadResult.downloadURL;
         measurementEntry.chartPdfStoragePath = latestChartPdfUploadResult.storagePath;
@@ -4886,6 +4854,10 @@
       const patientRef = doc(db, FIREBASE_COLLECTIONS.patients, patientId);
       const snapshot = await getDoc(patientRef);
       const priorHistory = Array.isArray(snapshot.data()?.measurementHistory) ? snapshot.data().measurementHistory : [];
+      const existingEntry = priorHistory.find((entry) => entry?.episodeId === measurementEntry.episodeId);
+      if (existingEntry && Object.prototype.hasOwnProperty.call(existingEntry, 'notes')) {
+        measurementEntry.notes = existingEntry.notes;
+      }
       const patientPatch = {
         lastMeasurementRecord: measurementEntry,
         measurementHistory: [measurementEntry, ...priorHistory.filter(entry => entry?.episodeId !== measurementEntry.episodeId)],
@@ -5866,7 +5838,6 @@
     }
 
     let chartRefreshTimer = 0;
-    document.getElementById('vitals-notes').addEventListener('input', saveVitalsDraft);
     Object.values(metricInputs).forEach((input) => {
       input.addEventListener('input', () => {
         updatePreview();
@@ -6129,7 +6100,7 @@
           return;
         }
 
-        const input = event.target.closest('[data-record-inline-edit], [data-record-inline-note]');
+        const input = event.target.closest('[data-record-inline-edit]');
         if (!input) {
           return;
         }
