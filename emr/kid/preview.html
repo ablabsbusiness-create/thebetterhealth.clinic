@@ -803,16 +803,16 @@
     }
 
     .rx-footer.is-footer-right {
-      flex-direction: row;
-      justify-content: space-between;
       align-items: flex-end;
-      gap: 18px;
-    }
-    .rx-footer.is-footer-right .footer-address {
-      width: 45%;
-      flex: 0 0 45%;
       text-align: right;
     }
+    .rx-footer.is-footer-right .footer-address {
+      width: auto;
+      flex: 0 1 auto;
+      text-align: right;
+    }
+    .rx-footer.is-footer-right .signature-image,
+    .rx-footer.is-footer-right .signature-line { margin-left: auto; object-position: right bottom; }
 
     .signature-line {
       width: 160px;
@@ -2275,7 +2275,10 @@
     }
 
     function buildAgeFromDob(dobValue) {
-      const dob = new Date(dobValue);
+      const rawDob = String(dobValue || '');
+      const dob = /^\d{4}-\d{2}-\d{2}$/.test(rawDob)
+        ? new Date(Number(rawDob.slice(0, 4)), Number(rawDob.slice(5, 7)) - 1, Number(rawDob.slice(8, 10)))
+        : new Date(rawDob);
 
       if (!dobValue || Number.isNaN(dob.getTime())) {
         return '';
@@ -2397,7 +2400,10 @@
         return NaN;
       }
 
-      const dob = new Date(dobValue);
+      const rawDob = String(dobValue || '');
+      const dob = /^\d{4}-\d{2}-\d{2}$/.test(rawDob)
+        ? new Date(Number(rawDob.slice(0, 4)), Number(rawDob.slice(5, 7)) - 1, Number(rawDob.slice(8, 10)))
+        : new Date(rawDob);
       const targetDate = atDate instanceof Date ? atDate : new Date(atDate);
       if (Number.isNaN(dob.getTime()) || Number.isNaN(targetDate.getTime()) || dob > targetDate) {
         return NaN;
@@ -2945,7 +2951,10 @@
     }
 
     function formatShortDate(value) {
-      const date = value ? new Date(value) : new Date();
+      const raw = String(value || '');
+      const date = !value ? new Date() : /^\d{4}-\d{2}-\d{2}$/.test(raw)
+        ? new Date(Number(raw.slice(0, 4)), Number(raw.slice(5, 7)) - 1, Number(raw.slice(8, 10)))
+        : new Date(value);
       if (Number.isNaN(date.getTime())) {
         return value || '';
       }
@@ -3976,9 +3985,12 @@
       ensureSpace(footerHeight);
       y += 3;
       const rightEdge = left + contentWidth;
+      const footerRight = layout.prescriptionFooterAlignment === 'right';
+      const doctorX = footerRight ? rightEdge : left;
+      const doctorAlign = footerRight ? 'right' : 'left';
       if (branding.signatureDataUrl) {
         try {
-          pdf.addImage(branding.signatureDataUrl, 'PNG', left, y, signatureWidth, signatureHeight, undefined, 'FAST');
+          pdf.addImage(branding.signatureDataUrl, 'PNG', footerRight ? rightEdge - signatureWidth : left, y, signatureWidth, signatureHeight, undefined, 'FAST');
         } catch (error) {
           console.warn('Unable to place signature in PDF: ' + error.message);
         }
@@ -3987,14 +3999,13 @@
         y += 6;
         pdf.setDrawColor(17);
         pdf.setLineWidth(0.3);
-        pdf.line(left, y, left + signatureWidth + 6, y);
+        pdf.line(footerRight ? rightEdge : left, y, footerRight ? rightEdge - signatureWidth - 6 : left + signatureWidth + 6, y);
         y += 1.5;
       }
       const footerTextTop = y;
-      drawParagraph(branding.doctorName, left, SIZE.footer, 'bold', contentWidth * 0.5);
-      drawParagraph(printableDoctorDetails(branding.doctorDetails), left, SIZE.footer, 'normal', contentWidth * 0.5);
+      drawParagraph(branding.doctorName, doctorX, SIZE.footer, 'bold', contentWidth * 0.5, doctorAlign);
+      drawParagraph(printableDoctorDetails(branding.doctorDetails), doctorX, SIZE.footer, 'normal', contentWidth * 0.5, doctorAlign);
       const footerRightBottom = y;
-      const footerRight = layout.prescriptionFooterAlignment === 'right';
       y = footerRight ? footerTextTop + (SIZE.footer - SIZE.footerAddress) * PT_TO_MM : footerRightBottom + 1;
       drawParagraph(branding.footerText, footerRight ? rightEdge : left, SIZE.footerAddress, 'normal', contentWidth * (footerRight ? 0.45 : 1), footerRight ? 'right' : 'left');
       y = Math.max(footerRightBottom, y);

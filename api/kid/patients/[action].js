@@ -212,13 +212,17 @@ async function handleNextId(req, res) {
 // Staff-only duplicate lookup. Project identity fields only, including legacy phone formats.
 async function findPatientMatches(db, phoneValue, nameValue = '') {
   const phone = normalizePhone(phoneValue);
-  const name = clean(nameValue).toLowerCase().replace(/\s+/g, ' ');
+  const name = clean(nameValue).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
   if (phone.length !== 10 && name.length < 3) return [];
   const snapshot = await db.collection(`${CLINIC_NAMESPACE}/patients`)
     .select('patientId', 'childName', 'parentName', 'phone', 'mobileNumber', 'dob', 'gender').get();
   return snapshot.docs.map(doc => ({ ...doc.data(), patientId: doc.data().patientId || doc.id }))
-    .filter(patient => (phone.length === 10 && [patient.phone, patient.mobileNumber].some(v => normalizePhone(v) === phone))
-      || (name.length >= 3 && clean(patient.childName).toLowerCase().replace(/\s+/g, ' ') === name))
+    .filter(patient => {
+      const patientName = clean(patient.childName).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
+      return (phone.length === 10 && [patient.phone, patient.mobileNumber].some(v => normalizePhone(v) === phone))
+        || (name.length >= 3 && (patientName === name || patientName.startsWith(`${name} `)
+          || patientName.split(' ').some(token => token.startsWith(name))));
+    })
     .slice(0, 15)
     .map(({ patientId, childName, parentName, dob, gender, phone, mobileNumber }) =>
       ({ patientId, childName, parentName, dob, gender, phone: normalizePhone(phone || mobileNumber) }));

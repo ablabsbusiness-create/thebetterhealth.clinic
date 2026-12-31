@@ -2313,6 +2313,7 @@
     let selectedWorklistDate = getTodayIsoDate();
     let selectedWorklistMode = 'seen';
     let searchInputTimer = null;
+    let remotePatientSearchRequest = 0;
     const SEARCH_RENDER_LIMIT = 80;
     const SEARCH_INPUT_DEBOUNCE_MS = 180;
     const HISTORY_DEFAULT_VISIBLE_COUNT = 3;
@@ -3564,7 +3565,9 @@
         return fallback;
       }
 
-      const parsed = new Date(dateValue);
+      const parsed = /^\d{4}-\d{2}-\d{2}$/.test(String(dateValue))
+        ? new Date(Number(String(dateValue).slice(0, 4)), Number(String(dateValue).slice(5, 7)) - 1, Number(String(dateValue).slice(8, 10)))
+        : new Date(dateValue);
       if (Number.isNaN(parsed.getTime())) {
         return dateValue;
       }
@@ -3577,7 +3580,10 @@
     }
 
     function formatCurrentAge(patient, referenceDate = new Date()) {
-      const dob = new Date(patient?.dob || patient?.dateOfBirth || '');
+      const dobValue = String(patient?.dob || patient?.dateOfBirth || '');
+      const dob = /^\d{4}-\d{2}-\d{2}$/.test(dobValue)
+        ? new Date(Number(dobValue.slice(0, 4)), Number(dobValue.slice(5, 7)) - 1, Number(dobValue.slice(8, 10)))
+        : new Date(dobValue);
       if (Number.isNaN(dob.getTime()) || dob > referenceDate) {
         return String(patient?.ageText || '').trim();
       }
@@ -5227,6 +5233,33 @@
       setStatus(searchValue ? `Showing matches for "${searchValue}".` : 'Showing all patients.');
     }
 
+    async function refreshPatientSearchFromServer(rawQuery) {
+      const query = String(rawQuery || '').trim();
+      const requestId = ++remotePatientSearchRequest;
+      if (query.length < 3 || navigator.onLine === false) return;
+      try {
+        const response = await fetch('/api/kid/patients/matches', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: query, phone: /^\d{10}$/.test(query) ? query : '' })
+        });
+        if (!response.ok || requestId !== remotePatientSearchRequest || searchInput.value.trim() !== query) return;
+        const data = await response.json();
+        if (!Array.isArray(data.matches) || !data.matches.length) return;
+        const byId = new Map(allPatients.map((patient) => [getNormalizedPatientId(patient.patientId || patient.id), patient]));
+        for (const match of data.matches) {
+          const id = getNormalizedPatientId(match.patientId);
+          if (!id) continue;
+          const previous = byId.get(id) || {};
+          byId.set(id, preparePatientForSearch({ ...previous, ...match, patientId: match.patientId || previous.patientId }));
+        }
+        allPatients = [...byId.values()];
+        filterPatients();
+      } catch (error) {
+        console.warn(`Remote patient search failed: ${error.message}`);
+      }
+    }
+
     function scrollToSelectedPatientDetail() {
       requestAnimationFrame(() => {
         const target = resultsPanel.querySelector('.doctor-main-head') || resultsPanel.querySelector('.worklist-main');
@@ -5609,7 +5642,10 @@
     searchInput.addEventListener('input', () => {
       updateNewPatientButton();
       window.clearTimeout(searchInputTimer);
-      searchInputTimer = window.setTimeout(filterPatients, SEARCH_INPUT_DEBOUNCE_MS);
+      searchInputTimer = window.setTimeout(() => {
+        filterPatients();
+        refreshPatientSearchFromServer(searchInput.value);
+      }, SEARCH_INPUT_DEBOUNCE_MS);
     });
     clearBtn.addEventListener('click', clearSearch);
     updateNewPatientButton();
