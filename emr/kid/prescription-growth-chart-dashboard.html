@@ -1425,9 +1425,9 @@
     }
 
     .record-modal {
-      width: min(1180px, calc(100vw - 18px));
-      max-height: min(96vh, 980px);
-      padding: 10px;
+      width: min(860px, calc(100vw - 32px));
+      max-height: min(92vh, 900px);
+      padding: 14px;
       border-radius: 28px;
       background:
         linear-gradient(180deg, rgba(255, 255, 255, 0.985), rgba(248, 252, 249, 0.975));
@@ -1472,7 +1472,7 @@
     .record-entry-form {
       display: grid;
       gap: 14px;
-      padding: 16px;
+      padding: 18px;
       border: 1px solid #d6e3d8;
       border-radius: 16px;
       background: #fff;
@@ -1484,11 +1484,13 @@
       gap: 12px;
       flex-wrap: wrap;
     }
+    .record-entry-actions { justify-content: flex-end; }
+    .record-entry-actions .btn-primary { width: auto; min-width: 210px; }
     .record-entry-head h3 { margin: 0; font-size: 20px; }
     .record-entry-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+      gap: 14px;
     }
     .record-entry-form label {
       display: grid;
@@ -3644,13 +3646,12 @@
           <div class="record-entry-form">
             <div class="record-entry-head">
               <h3>Add dated vitals</h3>
-              <button type="button" class="btn-secondary" data-close-record>Close</button>
+              <button type="button" class="record-modal-close" data-close-record aria-label="Close dated vitals">&times;</button>
             </div>
             <label>Vitals date <input id="new-vitals-date" type="date" max="${formatDateInputValue()}" value="${formatDateInputValue()}"></label>
             <div class="record-entry-grid">
               ${RECORD_MODAL_METRICS.map(metric => `<label>${escapeHtml(metric.label)}<input type="number" min="0" step="0.01" data-new-vital="${metric.key}"></label>`).join('')}
             </div>
-            <label>Free text notes <textarea id="new-vitals-notes" rows="3" placeholder="Add notes for this date"></textarea></label>
             <div class="record-entry-actions"><button type="button" class="btn-primary" data-save-new-vitals>Save dated vitals</button></div>
             <p role="status" id="new-vitals-status"></p>
           </div>
@@ -6063,10 +6064,9 @@
           const date = document.getElementById('new-vitals-date').value;
           const patientId = patientIdInput.value.trim().toUpperCase();
           const values = [...recordModal.querySelectorAll('[data-new-vital]')];
-          const notes = document.getElementById('new-vitals-notes').value.trim();
           if (!date || date > formatDateInputValue() || !patientId || !db ||
-              (!values.some(input => input.value !== '') && !notes) || values.some(input => !input.checkValidity())) {
-            status.textContent = 'Select a valid past or current date and enter a vital or note.';
+              !values.some(input => input.value !== '') || values.some(input => !input.checkValidity())) {
+            status.textContent = 'Select a valid past or current date and enter at least one vital.';
             return;
           }
           saveNew.disabled = true;
@@ -6078,7 +6078,6 @@
             entry.episodeId = buildConsultationEpisodeId(patientId, new Date(entry.measuredAt));
             const existing = history.find(item => item.episodeId === entry.episodeId);
             if (existing) Object.assign(entry, existing);
-            if (notes) entry.notes = notes;
             values.forEach(input => { if (input.value !== '') setMeasurementMetricValue(entry, input.dataset.newVital, input.value); });
             const next = normalizeGrowthHistory([entry, ...history.filter(item => item.episodeId !== entry.episodeId)]);
             await setDoc(doc(db, FIREBASE_COLLECTIONS.patients, patientId), {
