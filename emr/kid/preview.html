@@ -1645,6 +1645,19 @@
 
   <script>
     (() => {
+      const userAgent = navigator.userAgent || '';
+      const isIosDevice = /iPhone|iPad|iPod/i.test(userAgent)
+        || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isStandalone = navigator.standalone === true
+        || window.matchMedia('(display-mode: standalone)').matches;
+      const isSettingsPreview = new URLSearchParams(window.location.search).has('settingsPreview');
+      window.__kidsEmrIosStandalonePrint = isIosDevice && isStandalone && !isSettingsPreview;
+      const printButton = document.getElementById('print-pdf-btn');
+      if (window.__kidsEmrIosStandalonePrint && printButton) {
+        printButton.disabled = true;
+        printButton.textContent = 'Preparing print…';
+      }
+
       function preparePrescriptionPrintSheet() {
         const sheet = document.getElementById('rx-sheet');
         if (!sheet) return false;
@@ -1663,7 +1676,11 @@
       }
       window.addEventListener('beforeprint', preparePrescriptionPrintSheet);
       window.addEventListener('afterprint', () => document.getElementById('prescription-print-root')?.remove());
-      document.getElementById('print-pdf-btn')?.addEventListener('click', () => {
+      printButton?.addEventListener('click', () => {
+        if (window.__kidsEmrIosStandalonePrint) {
+          window.sharePrescriptionPdfFromApp?.();
+          return;
+        }
         if (preparePrescriptionPrintSheet()) window.print();
       });
     })();
@@ -4353,6 +4370,36 @@
       return prescriptionBuildPromise;
     }
 
+    function sharePrescriptionPdfFromApp() {
+      const record = builtPrescriptionRecord || savedPrescriptionRecord;
+      if (!record?.pdf) {
+        setPreviewStatus('The prescription PDF is still preparing. Please try Print again shortly.');
+        return;
+      }
+
+      const fileName = record.fileName || `prescription-${record.patientId || 'patient'}.pdf`;
+      const pdfBlob = record.pdfBlob || record.pdf.output('blob');
+      const file = new File([pdfBlob], fileName, { type: 'application/pdf' });
+      const shareData = { files: [file], title: 'Prescription PDF' };
+
+      if (typeof navigator.share === 'function' && navigator.canShare?.(shareData)) {
+        setPreviewStatus('Choose Print in the iPhone share sheet.');
+        navigator.share(shareData).catch((error) => {
+          if (error?.name !== 'AbortError') {
+            console.warn(`Unable to share prescription PDF: ${error.message}`);
+            record.pdf.save(fileName);
+            setPreviewStatus('PDF downloaded. Open it in Files, then use Share and Print.');
+          }
+        });
+        return;
+      }
+
+      record.pdf.save(fileName);
+      setPreviewStatus('PDF downloaded. Open it in Files, then use Share and Print.');
+    }
+
+    window.sharePrescriptionPdfFromApp = sharePrescriptionPdfFromApp;
+
     function buildShortPrescriptionLink(saveId) {
       if (!saveId) {
         return '';
@@ -4903,6 +4950,18 @@
         editPrescriptionBtn.dataset.editUrl = '/emr/kid/prescription-growth-chart-dashboard?' + params;
         editPrescriptionBtn.hidden = false;
       }
+      if (window.__kidsEmrIosStandalonePrint) {
+        try {
+          await ensurePrescriptionPdfBuilt();
+          if (printPdfBtn) {
+            printPdfBtn.disabled = false;
+            printPdfBtn.textContent = 'Print';
+          }
+        } catch (error) {
+          console.warn(`Unable to prepare the iPhone app print file: ${error.message}`);
+          setPreviewStatus('Unable to prepare the print file. Retry the prescription save, then try Print again.');
+        }
+      }
       ensurePrescriptionSaved().catch((error) => {
         console.warn(`Prescription auto-save failed: ${error.message}`);
       });
@@ -4998,6 +5057,7 @@
       let timer;
       window.addEventListener('beforeprint', () => clearTimeout(timer));
       printButton?.addEventListener('click', () => {
+        if (window.__kidsEmrIosStandalonePrint) return;
         clearTimeout(timer);
         timer = setTimeout(() => {
           if (document.getElementById('print-fallback')) return;
