@@ -1075,8 +1075,12 @@
         document.documentElement.style.setProperty('--print-header-gap', '0cm');
       });
       document.getElementById('print-btn')?.addEventListener('click', () => {
-        preparePrint();
-        window.print();
+        const printWindow = window.open('about:blank', '_blank');
+        if (!printWindow) {
+          document.getElementById('download-pdf-btn')?.click();
+          return;
+        }
+        window.prepareLungsPrescriptionForPrint?.(printWindow);
       });
     })();
   </script>
@@ -1169,7 +1173,7 @@
       clinicTitle: 'The Better Health Clinic',
       clinicAddress: 'The Better Health Clinic - Paediatrician #118, 5th Cross, Omkar Nagar Akere, Bannerghatta road 560076 Bengaluru Karnataka',
       doctorName: 'Dr. Gunda Srinivas',
-      doctorDetails: 'MBBS, DCH, DNB - Paediatrics, PGDDN, FPEM\n71826',
+      doctorDetails: '',
       footerText: 'The Better Health Clinic - Paediatrician #118, 5th Cross, Omkar Nagar Akere,\nBannerghatta road 560076 Bengaluru Karnataka',
       printWithoutHeaderTitle: 'Print Without Header',
       printWithoutHeaderDescription: 'Choose how much blank top space to leave when you print or save without the prescription header.',
@@ -1186,6 +1190,13 @@
       },
       signatureDataUrl: ''
     };
+
+    function printableDoctorDetails(value) {
+      return String(value || '')
+        .replace(/MBBS\s*,\s*DCH\s*,\s*DNB\s*(?:-\s*)?\(?Paediatrics\)?\s*,?\s*PGDDN\s*,\s*FPEM(?:\s*,?\s*KMC\s*Reg\.?\s*No\.?\s*71826)?/gi, '')
+        .replace(/KMC\s*Reg\.?\s*No\.?\s*71826/gi, '')
+        .trim();
+    }
     const statusChip = document.querySelector('.status-chip');
     let prescriptionSavePromise = null;
     let savedPrescriptionRecord = null;
@@ -1992,7 +2003,7 @@
           </div>
           <div class="doctor-block">
             <strong>${escapeHtml(branding.doctorName)}</strong>
-            ${formatMultiline(branding.doctorDetails)}
+            ${formatMultiline(printableDoctorDetails(branding.doctorDetails))}
           </div>
         </header>
 
@@ -2035,7 +2046,7 @@
           <div>
             ${signatureHtml}
             <strong>${escapeHtml(branding.doctorName)}</strong><br>
-            ${formatMultiline(branding.doctorDetails)}
+            ${formatMultiline(printableDoctorDetails(branding.doctorDetails))}
           </div>
           <div class="footer-address">
             ${formatMultiline(branding.footerText)}
@@ -2172,6 +2183,25 @@
         camp: draft?.camp || ''
       };
     }
+
+    window.prepareLungsPrescriptionForPrint = async (printWindow) => {
+      try {
+        const { pdf } = await buildPdf();
+        const pdfUrl = URL.createObjectURL(pdf.output('blob'));
+        printWindow.location.replace(pdfUrl);
+        const requestPrint = () => {
+          try { printWindow.focus(); printWindow.print(); } catch (error) {
+            console.warn(`Unable to start print dialog: ${error.message}`);
+          }
+        };
+        printWindow.addEventListener('load', requestPrint, { once: true });
+        window.setTimeout(requestPrint, 1200);
+        window.setTimeout(() => URL.revokeObjectURL(pdfUrl), 30_000);
+      } catch (error) {
+        printWindow?.close();
+        setPreviewStatus(`Unable to prepare the print file: ${error.message}`);
+      }
+    };
 
     async function savePrescriptionPdfToCloudStorage(pdfBlob, fileName, details, saveId) {
       if (!db) {

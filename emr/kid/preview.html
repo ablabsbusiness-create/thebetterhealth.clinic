@@ -1688,11 +1688,15 @@
           window.sharePrescriptionPdfFromApp?.();
           return;
         }
-        if (!preparePrescriptionPrintSheet()) return;
-        // The browser otherwise snapshots the page before a remotely hosted
-        // prescription font has finished loading, so paper can use a wider
-        // fallback face than the preview and wrap the footer differently.
-        waitForPrescriptionSheetAssets().finally(() => window.print());
+        // Reserve a tab in the click gesture, then print a PDF built from the
+        // currently selected header mode. Delayed window.print() calls are
+        // dropped by some mobile browsers after async font loading.
+        const printWindow = window.open('about:blank', '_blank');
+        if (!printWindow) {
+          document.getElementById('download-pdf-btn')?.click();
+          return;
+        }
+        window.preparePrescriptionPdfForPrint?.(printWindow);
       });
     })();
   </script>
@@ -2102,7 +2106,10 @@
     }
 
     function printableDoctorDetails(value) {
-      return String(value || '').replace(/MBBS,\s*DCH,\s*DNB\s*-\s*Paediatrics,\s*PGDDN,\s*FPEM(?:\s*71826)?/gi, '').trim();
+      return String(value || '')
+        .replace(/MBBS\s*,\s*DCH\s*,\s*DNB\s*(?:-\s*)?\(?Paediatrics\)?\s*,?\s*PGDDN\s*,\s*FPEM(?:\s*,?\s*KMC\s*Reg\.?\s*No\.?\s*71826)?/gi, '')
+        .replace(/KMC\s*Reg\.?\s*No\.?\s*71826/gi, '')
+        .trim();
     }
 
     function cachePrescriptionBranding(settings) {
@@ -4509,6 +4516,18 @@
 
       window.setTimeout(() => URL.revokeObjectURL(pdfUrl), 30_000);
     }
+
+    // Called by the early click handler so the blank tab is reserved before
+    // async PDF generation, while the PDF itself uses the selected header mode.
+    window.preparePrescriptionPdfForPrint = async (printWindow) => {
+      try {
+        const { pdf } = await buildPdf();
+        await openPdfForPrinting(pdf, printWindow);
+      } catch (error) {
+        printWindow?.close();
+        setPreviewStatus(`Unable to prepare the print file: ${error.message}`);
+      }
+    };
 
     // Saving no longer throws the doctor's working data away. The preview auto-
     // saves as soon as it loads, so wiping the draft here meant pressing Back

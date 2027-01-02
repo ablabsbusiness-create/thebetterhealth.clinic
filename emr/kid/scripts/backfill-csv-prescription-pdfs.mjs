@@ -44,7 +44,7 @@ const DEFAULT_BRANDING = {
   clinicTitle: 'The Better Kid Clinic',
   clinicAddress: 'The Better Health Clinic - Paediatrician #118, 5th Cross, Omkar\nNagar Akere, Bannerghatta road 560076 Bengaluru Karnataka',
   doctorName: 'Dr. Gunda Srinivas',
-  doctorDetails: 'MBBS, DCH, DNB - Paediatrics, PGDDN, FPEM\n71826',
+  doctorDetails: '',
   footerText: 'The Better Health Clinic - Paediatrician #118, 5th Cross, Omkar Nagar\nAkere,\nBannerghatta road 560076 Bengaluru Karnataka',
   prescriptionFooterAlignment: 'left',
   signatureDataUrl: ''
