@@ -790,6 +790,12 @@
       line-height: 1.15;
     }
 
+    /* Printer font metrics can be taller than the preview's. Keep the doctor
+       credentials readable even when the browser uses a fallback face. */
+    .rx-footer > div:first-child {
+      line-height: 1.35;
+    }
+
     .rx-footer .signature-image, .rx-footer .signature-line {
       margin-left: 0;
       object-position: left bottom;
@@ -1681,7 +1687,11 @@
           window.sharePrescriptionPdfFromApp?.();
           return;
         }
-        if (preparePrescriptionPrintSheet()) window.print();
+        if (!preparePrescriptionPrintSheet()) return;
+        // The browser otherwise snapshots the page before a remotely hosted
+        // prescription font has finished loading, so paper can use a wider
+        // fallback face than the preview and wrap the footer differently.
+        waitForPrescriptionSheetAssets().finally(() => window.print());
       });
     })();
   </script>
@@ -5002,6 +5012,25 @@
     function setHeaderMode(enabled) {
       localStorage.setItem(PRINT_HEADER_MODE_STORAGE_KEY, String(Boolean(enabled)));
       applySavedPreviewSettings();
+      if (window.__kidsEmrIosStandalonePrint) {
+        // iOS prints the prepared PDF from the share sheet, so refresh that
+        // PDF whenever the locally selected header mode changes.
+        builtPrescriptionRecord = null;
+        prescriptionBuildPromise = null;
+        if (printPdfBtn) {
+          printPdfBtn.disabled = true;
+          printPdfBtn.textContent = 'Preparing print…';
+        }
+        ensurePrescriptionPdfBuilt().then(() => {
+          if (printPdfBtn) {
+            printPdfBtn.disabled = false;
+            printPdfBtn.textContent = 'Print';
+          }
+        }).catch((error) => {
+          console.warn(`Unable to refresh the iPhone print file: ${error.message}`);
+          setPreviewStatus('Unable to prepare the selected print layout. Retry the prescription save, then try Print again.');
+        });
+      }
     }
 
     withHeaderBtn?.addEventListener('click', () => {
