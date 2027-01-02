@@ -3462,7 +3462,6 @@
         <footer class="rx-footer ${branding.prescriptionFooterAlignment === 'right' ? 'is-footer-right' : ''}">
           <div>
             ${signatureHtml}
-            <strong>${formatMultiline(branding.doctorName)}</strong>
             ${branding.footerText && branding.footerText.trim()
               ? `<div class="footer-address">${formatMultiline(branding.footerText)}</div>`
               : ''}
@@ -4042,18 +4041,15 @@
       const signatureHeight = 12;
       // Keep the signature block together, immediately after the charts.
       setFont(SIZE.footer, 'normal');
-      const doctorNameLines = pdf.splitTextToSize(branding.doctorName || '', contentWidth * 0.5).length;
       const footerAddressLines = branding.footerText
         ? pdf.splitTextToSize(branding.footerText, contentWidth * (layout.prescriptionFooterAlignment === 'right' ? 0.45 : 1)).length
         : 0;
-      const footerLines = doctorNameLines + footerAddressLines;
+      const footerLines = footerAddressLines;
       const footerHeight = 3 + (branding.signatureDataUrl ? signatureHeight + 1 : 7.5) + footerLines * lh(SIZE.footer);
       ensureSpace(footerHeight);
       y += 3;
       const rightEdge = left + contentWidth;
       const footerRight = layout.prescriptionFooterAlignment === 'right';
-      const doctorX = footerRight ? rightEdge : left;
-      const doctorAlign = footerRight ? 'right' : 'left';
       if (branding.signatureDataUrl) {
         try {
           pdf.addImage(branding.signatureDataUrl, 'PNG', footerRight ? rightEdge - signatureWidth : left, y, signatureWidth, signatureHeight, undefined, 'FAST');
@@ -4068,7 +4064,6 @@
         pdf.line(footerRight ? rightEdge : left, y, footerRight ? rightEdge - signatureWidth - 6 : left + signatureWidth + 6, y);
         y += 1.5;
       }
-      drawParagraph(branding.doctorName, doctorX, SIZE.footer, 'bold', contentWidth * 0.5, doctorAlign);
       if (branding.footerText) y += 1;
       drawParagraph(branding.footerText, footerRight ? rightEdge : left, SIZE.footerAddress, 'normal', contentWidth * (footerRight ? 0.45 : 1), footerRight ? 'right' : 'left');
 
