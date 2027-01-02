@@ -2153,7 +2153,12 @@
       if (previewParams.has('settingsPreview')) {
         try {
           const layout = JSON.parse(decodeURIComponent(window.location.hash.slice(1)) || '{}');
-          activePrescriptionBranding = { ...cachedBranding, ...normalizePrescriptionLayout(layout) };
+          activePrescriptionBranding = {
+            ...cachedBranding,
+            ...normalizePrescriptionLayout(layout),
+            doctorName: layout.doctorName ?? cachedBranding.doctorName,
+            footerText: layout.footerText ?? cachedBranding.footerText
+          };
         } catch (error) {
           activePrescriptionBranding = cachedBranding;
         }
@@ -3411,7 +3416,7 @@
             <p class="clinic-address">${formatMultiline(branding.clinicAddress)}</p>
           </div>
           <div class="doctor-block">
-            <strong>${escapeHtml(printableDoctorDetails(branding.doctorName))}</strong>
+            <strong>${escapeHtml(branding.doctorName)}</strong>
             ${formatMultiline(printableDoctorDetails(branding.doctorDetails))}
           </div>
         </header>
@@ -3459,7 +3464,7 @@
             ${signatureHtml}
             <strong>${formatMultiline(branding.doctorName)}</strong>
             ${branding.footerText && branding.footerText.trim()
-              ? `<div class="footer-address">${formatMultiline(printableDoctorDetails(branding.footerText))}</div>`
+              ? `<div class="footer-address">${formatMultiline(branding.footerText)}</div>`
               : ''}
           </div>
         </footer>
@@ -3790,7 +3795,7 @@
         // a lower baseline, which left the two blocks visibly out of line.
         y = headerTop + (SIZE.clinicTitle - SIZE.doctorName) * PT_TO_MM;
         const rightX = left + contentWidth;
-        drawParagraph(printableDoctorDetails(branding.doctorName), rightX, SIZE.doctorName, 'bold', contentWidth * 0.42, 'right');
+        drawParagraph(branding.doctorName, rightX, SIZE.doctorName, 'bold', contentWidth * 0.42, 'right');
         drawParagraph(printableDoctorDetails(branding.doctorDetails), rightX, SIZE.doctorDetails, 'normal', contentWidth * 0.42, 'right');
 
         y = Math.max(leftBottom, y) + 2;
@@ -4039,7 +4044,7 @@
       setFont(SIZE.footer, 'normal');
       const doctorNameLines = pdf.splitTextToSize(branding.doctorName || '', contentWidth * 0.5).length;
       const footerAddressLines = branding.footerText
-        ? pdf.splitTextToSize(printableDoctorDetails(branding.footerText), contentWidth * (layout.prescriptionFooterAlignment === 'right' ? 0.45 : 1)).length
+        ? pdf.splitTextToSize(branding.footerText, contentWidth * (layout.prescriptionFooterAlignment === 'right' ? 0.45 : 1)).length
         : 0;
       const footerLines = doctorNameLines + footerAddressLines;
       const footerHeight = 3 + (branding.signatureDataUrl ? signatureHeight + 1 : 7.5) + footerLines * lh(SIZE.footer);
@@ -4065,7 +4070,7 @@
       }
       drawParagraph(branding.doctorName, doctorX, SIZE.footer, 'bold', contentWidth * 0.5, doctorAlign);
       if (branding.footerText) y += 1;
-      drawParagraph(printableDoctorDetails(branding.footerText), footerRight ? rightEdge : left, SIZE.footerAddress, 'normal', contentWidth * (footerRight ? 0.45 : 1), footerRight ? 'right' : 'left');
+      drawParagraph(branding.footerText, footerRight ? rightEdge : left, SIZE.footerAddress, 'normal', contentWidth * (footerRight ? 0.45 : 1), footerRight ? 'right' : 'left');
 
       const scale = Math.min(1, (pageBottom - top) / Math.max(1, y - top + 1));
       const scaleY = value => top + (value - top) * scale;
