@@ -1497,7 +1497,10 @@
       }
     }
 
-  </style>
+      /* Darker, easier-to-read report text (colour only) */
+    .rx-sheet, .rx-sheet *,
+    html body #prescription-print-root .rx-sheet * { color: #000 !important; }
+</style>
   <link rel="stylesheet" href="mobile-app.css" />
 </head>
 <body>
@@ -3686,6 +3689,7 @@
       const base = layout.prescriptionFontSize;
       const margins = layout.prescriptionMarginsCm;
       const outputPdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      outputPdf.setTextColor(0, 0, 0);
       const font = embeddedFont
         ? registerPdfEmbeddedFont(outputPdf, embeddedFont)
         : getPdfFontName(layout.prescriptionFontFamily);
