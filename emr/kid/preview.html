@@ -3457,7 +3457,7 @@
         <footer class="rx-footer ${branding.prescriptionFooterAlignment === 'right' ? 'is-footer-right' : ''}">
           <div>
             ${signatureHtml}
-            <strong>${escapeHtml(printableDoctorDetails(branding.doctorName))}</strong>
+            <strong>${formatMultiline(branding.doctorName)}</strong>
             ${branding.footerText && branding.footerText.trim()
               ? `<div class="footer-address">${formatMultiline(printableDoctorDetails(branding.footerText))}</div>`
               : ''}
@@ -4037,7 +4037,7 @@
       const signatureHeight = 12;
       // Keep the signature block together, immediately after the charts.
       setFont(SIZE.footer, 'normal');
-      const doctorNameLines = pdf.splitTextToSize(printableDoctorDetails(branding.doctorName), contentWidth * 0.5).length;
+      const doctorNameLines = pdf.splitTextToSize(branding.doctorName || '', contentWidth * 0.5).length;
       const footerAddressLines = branding.footerText
         ? pdf.splitTextToSize(printableDoctorDetails(branding.footerText), contentWidth * (layout.prescriptionFooterAlignment === 'right' ? 0.45 : 1)).length
         : 0;
@@ -4063,7 +4063,7 @@
         pdf.line(footerRight ? rightEdge : left, y, footerRight ? rightEdge - signatureWidth - 6 : left + signatureWidth + 6, y);
         y += 1.5;
       }
-      drawParagraph(printableDoctorDetails(branding.doctorName), doctorX, SIZE.footer, 'bold', contentWidth * 0.5, doctorAlign);
+      drawParagraph(branding.doctorName, doctorX, SIZE.footer, 'bold', contentWidth * 0.5, doctorAlign);
       if (branding.footerText) y += 1;
       drawParagraph(printableDoctorDetails(branding.footerText), footerRight ? rightEdge : left, SIZE.footerAddress, 'normal', contentWidth * (footerRight ? 0.45 : 1), footerRight ? 'right' : 'left');
 
