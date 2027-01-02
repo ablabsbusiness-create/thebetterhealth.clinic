@@ -4487,10 +4487,11 @@
       return prescriptionSavePromise;
     }
 
-    async function openPdfForPrinting(pdf) {
+    async function openPdfForPrinting(pdf, printWindow = null) {
       const pdfBlob = pdf.output('blob');
       const pdfUrl = URL.createObjectURL(pdfBlob);
-      const printWindow = window.open(pdfUrl, '_blank');
+      if (printWindow) printWindow.location.replace(pdfUrl);
+      else printWindow = window.open(pdfUrl, '_blank');
 
       if (!printWindow) {
         URL.revokeObjectURL(pdfUrl);
@@ -4716,11 +4717,13 @@
     }
 
     async function submitBill({ print = false } = {}) {
+      const printWindow = print ? window.open('about:blank', '_blank') : null;
       billErrorEl.textContent = '';
       billErrorEl.classList.remove('is-visible');
 
       const hasValidItem = billItems.some((item) => (Number(item.amount) || 0) > 0);
       if (!hasValidItem) {
+        printWindow?.close();
         billErrorEl.textContent = 'Add at least one bill item with an amount.';
         billErrorEl.classList.add('is-visible');
         return;
@@ -4728,6 +4731,7 @@
 
       const patientId = getBillingPatientId();
       if (!isValidPatientId(patientId)) {
+        printWindow?.close();
         billErrorEl.textContent = 'Select a valid patient before adding a bill.';
         billErrorEl.classList.add('is-visible');
         return;
@@ -4758,9 +4762,10 @@
           const chartRecord = getCurrentChartRecord();
           const patientName = chartRecord?.patientName || chartRecord?.childName || patientId;
           const { pdf } = await buildReceiptPdf(bill, patientId, patientName);
-          await openPdfForPrinting(pdf);
+          await openPdfForPrinting(pdf, printWindow);
         }
       } catch (error) {
+        printWindow?.close();
         billErrorEl.textContent = error?.message || 'Unable to save this bill right now.';
         billErrorEl.classList.add('is-visible');
       } finally {

@@ -6051,11 +6051,15 @@
     }
 
     async function submitBill({ print = false } = {}) {
+      // Reserve the print tab during the user's click. Browsers block window.open
+      // when it is first called after the async save and PDF generation finish.
+      const printTab = print ? window.open('about:blank', '_blank') : null;
       billErrorEl.textContent = '';
       billErrorEl.classList.remove('is-visible');
 
       const hasValidItem = billItems.some((item) => (Number(item.amount) || 0) > 0);
       if (!hasValidItem) {
+        printTab?.close();
         billErrorEl.textContent = 'Add at least one bill item with an amount.';
         billErrorEl.classList.add('is-visible');
         return;
@@ -6101,12 +6105,14 @@
             pdf.autoPrint();
           }
           const blobUrl = pdf.output('bloburl');
-          const printTab = window.open(blobUrl, '_blank');
           if (!printTab) {
             pdf.save(fileName);
+          } else {
+            printTab.location.replace(blobUrl);
           }
         }
       } catch (error) {
+        printTab?.close();
         billErrorEl.textContent = error?.message || 'Unable to save this bill right now.';
         billErrorEl.classList.add('is-visible');
       } finally {
