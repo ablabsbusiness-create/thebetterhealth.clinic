@@ -3447,7 +3447,6 @@
         ${renderTextRow('Past Medical History', sections['Past Medical History'])}
         ${renderTextRow('Finding', sections.Finding, sectionDetails.Finding, 'Finding')}
         ${renderNotesRow(notesText)}
-        ${draft?.camp?.trim() ? `<p class="text-row"><strong>Camp:</strong>${formatMultiline(draft.camp)}</p>` : ''}
         ${renderTextRow('Diagnosis', sections.Diagnosis, sectionDetails.Diagnosis, 'Diagnosis')}
         ${renderTextRow('Investigation', sections.Investigation)}
 
@@ -3861,7 +3860,6 @@
       drawLabelledRow('Past Medical History', formatDetailedSelections(sections['Past Medical History']));
       drawLabelledRow('Finding', formatDetailedSelections(sections.Finding, sectionDetails.Finding, 'Finding'));
       drawLabelledRow('Notes', notesText);
-      drawLabelledRow('Camp', draft?.camp || '');
       drawLabelledRow('Diagnosis', formatDetailedSelections(sections.Diagnosis, sectionDetails.Diagnosis, 'Diagnosis'));
       drawLabelledRow('Investigation', formatDetailedSelections(sections.Investigation));
 
