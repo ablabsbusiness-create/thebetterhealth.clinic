@@ -2090,7 +2090,8 @@
       previewRxSettingsBtn.addEventListener('click', () => {
         const url = new URL('/emr/kid/preview', window.location.origin);
         url.searchParams.set('settingsPreview', '1');
-        url.hash = encodeURIComponent(JSON.stringify(collectPrescriptionLayoutForm()));
+        const { doctorName, footerText } = collectBrandingForm();
+        url.hash = encodeURIComponent(JSON.stringify({ ...collectPrescriptionLayoutForm(), doctorName, footerText }));
         window.location.assign(url.toString());
       });
     }
