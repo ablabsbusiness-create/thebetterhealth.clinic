@@ -1665,6 +1665,36 @@
         printButton.textContent = 'Preparing print…';
       }
 
+      function fitToOnePage(root, copy) {
+        const MM = 96 / 25.4;
+        const maxHeight = 297 * MM * 0.97;
+        const set = (name, value) => copy.style.setProperty(name, value, 'important');
+        // Lay the copy out off-screen at A4 width so it can be measured.
+        root.style.cssText = 'display:block;position:absolute;left:-10000px;top:0;width:210mm';
+        const gap = document.body.classList.contains('print-with-header') ? '0px' : 'var(--print-header-gap, 0cm)';
+        set('display', 'block');
+        set('box-sizing', 'border-box');
+        set('min-width', '0');
+        set('max-width', 'none');
+        set('min-height', '0');
+        set('height', 'auto');
+        set('margin', '0');
+        set('padding', `calc(var(--rx-margin-top, 38px) + ${gap}) var(--rx-margin-right, 42px) var(--rx-margin-bottom, 38px) var(--rx-margin-left, 42px)`);
+        copy.querySelectorAll('img').forEach(img => {
+          if (!img.complete && img.width && img.height) img.style.aspectRatio = `${img.width} / ${img.height}`;
+        });
+        let scale = 1;
+        for (let pass = 0; pass < 8; pass += 1) {
+          set('zoom', '1');
+          set('width', `${210 / scale}mm`);
+          const height = copy.offsetHeight;
+          if (height * scale <= maxHeight) break;
+          scale = Math.min(scale * 0.97, maxHeight / height);
+        }
+        set('width', `${210 / scale}mm`);
+        set('zoom', String(scale));
+        root.style.cssText = '';
+      }
       function preparePrescriptionPrintSheet() {
         const sheet = document.getElementById('rx-sheet');
         if (!sheet) return false;
@@ -1679,6 +1709,7 @@
         copy.removeAttribute('id');
         copy.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
         root.replaceChildren(copy);
+        fitToOnePage(root, copy);
         return true;
       }
       window.addEventListener('beforeprint', preparePrescriptionPrintSheet);
@@ -2102,6 +2133,7 @@
       return String(value || '')
         .replace(/MBBS\s*,\s*DCH\s*,\s*DNB\s*(?:-\s*)?\(?Paediatrics\)?\s*,?\s*PGDDN\s*,\s*FPEM(?:\s*,?\s*KMC\s*Reg\.?\s*No\.?\s*71826)?/gi, '')
         .replace(/KMC\s*Reg\.?\s*No\.?\s*71826/gi, '')
+        .replace(/[\s,]+$/, '')
         .trim();
     }
 
@@ -4658,7 +4690,7 @@
       const branding = getPrescriptionBranding();
       document.getElementById('receipt-clinic-name').textContent = branding.clinicTitle || DEFAULT_BRANDING.clinicTitle;
       document.getElementById('receipt-clinic-address').textContent = branding.clinicAddress || DEFAULT_BRANDING.clinicAddress;
-      document.getElementById('receipt-doctor-name').textContent = branding.doctorName || DEFAULT_BRANDING.doctorName;
+      document.getElementById('receipt-doctor-name').textContent = printableDoctorDetails(branding.doctorName) || DEFAULT_BRANDING.doctorName;
       document.getElementById('receipt-no-value').textContent = bill.receiptNo || '-';
       document.getElementById('receipt-date-value').textContent = new Date(bill.createdAtIso || Date.now()).toLocaleDateString('en-IN');
       document.getElementById('receipt-bill-no-value').textContent = bill.billNo || '-';
@@ -4909,7 +4941,7 @@
           portalLink,
           '',
           `The Better Kids Clinic`,
-          `${branding.doctorName || DEFAULT_BRANDING.doctorName}`
+          `${printableDoctorDetails(branding.doctorName) || DEFAULT_BRANDING.doctorName}`
         ].join('\n');
         openWhatsAppChat(chartRecord?.phone || builtRecord.phone || '', message);
         ensurePrescriptionSaved().catch((error) => {
